@@ -82,3 +82,51 @@ test('expired data survives a timeout but is withheld on access denial',async()=
  ctx.query=async()=>{throw Object.assign(new Error('denied'),{status:403})};
  await expect(handleAction('updates',params,ctx)).rejects.toThrow('denied');
 });
+
+test('battery persists session inputs and refreshes from the last completed charge', async () => {
+  const ctx = fixture();
+  const first = {id:1, endMicros:1000000, time:0, energy:20, efficiency:0.15, ratedRange:200, soc:50, odometer:100};
+  const second = {...first, id:2, endMicros:2000000, ratedRange:300, soc:60, odometer:null};
+  const requests: string[] = [];
+  let status = 200;
+  let rows: Record<string, unknown>[] = [first];
+  const fetch: NonNullable<ServiceContext['fetch']> = async (url, init) => {
+    if (url.endsWith('/api/datasources')) return Response.json([{name:'TeslaMate', type:'postgres', uid:'db'}]);
+    if (status !== 200) return new Response(null, {status});
+    const {queries} = JSON.parse(String(init.body)) as {queries:{refId:string; rawSql:string}[]};
+    requests.push(queries[0].rawSql);
+    const table = (records: Record<string, unknown>[]) => {
+      const fields = Object.keys(records[0] ?? {});
+      return {frames:[{schema:{fields:fields.map(name=>({name}))},
+        data:{values:fields.map(field=>records.map(record=>record[field]))}}]};
+    };
+    return Response.json({results:{battery:table(rows), latest:table([{efficiency:0.16, soc:50, range:210}])}});
+  };
+  const {queryData} = await import('../src/lib/server/data.ts');
+  const service = {...ctx, query:queryData, fetch};
+  expect((await handleAction('battery', base, service)).current).toBe(60);
+  const dir = new Bun.CryptoHasher('md5').update('https://example.org/grafana1').digest('hex');
+  expect([...ctx.files.keys()]).toEqual([`cache/${dir}/battery.json`]);
+
+  rows = [second];
+  const result = await handleAction('battery', base, service);
+  expect(requests[1]).toContain("(end_date, id) > (timestamp 'epoch' + interval '1000000 microseconds', 1)");
+  expect(result).toMatchObject({current:67.5, reference:75, samples:2, lastSample:2000, range:420,
+    trend:[{time:0, capacity:67.5, odometer:100}]});
+
+  rows = [];
+  expect(await handleAction('battery', base, service)).toEqual(result);
+
+  rows = [3, 4, 5].map(id => ({...second, id, endMicros:id * 1000000, efficiency:0.18}));
+  expect(await handleAction('battery', base, service)).toMatchObject({current:86.4, reference:90, samples:5,
+    trend:[{time:0, capacity:86.4, odometer:100}]});
+
+  status = 504;
+  const saved = [...ctx.files.values()][0];
+  expect((await handleAction('battery', base, service))._cache?.stale).toBe(true);
+  expect([...ctx.files.values()][0]).toBe(saved);
+  await expect(handleAction('battery', {...base, key:'other'}, service)).rejects.toThrow('超时');
+
+  status = 403;
+  await expect(handleAction('battery', base, service)).rejects.toThrow('权限不足');
+});

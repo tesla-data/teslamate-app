@@ -1,5 +1,5 @@
 import { DataError, runQueries } from './grafana.ts';
-import { estimatedFullRange } from '../range.ts';
+import { summarizeBattery } from './battery.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
@@ -12,6 +12,7 @@ const PAGE_SIZE = 50;
 const maxTime = 253402300799999;
 
 export type QueryMap = Omit<DataMap, 'charges'> & {
+  batteryDelta: Pick<RowMap, 'battery' | 'latest'>;
   chargeList: Omit<DataMap['charges'], 'totals'>;
   chargeStats: Pick<DataMap['charges'], 'totals'>;
 };
@@ -74,15 +75,13 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
     });
     return { charge: requireRecord(charge[0], '充电记录'), points };
   }
-  if (action === 'battery') {
-    const { battery, latest } = await query({ battery: batterySessions(car), latest: batteryRange(car) });
-    const { current = null, reference = null, samples = 0, lastSample = null } = battery[0] ?? {};
-    const health = current != null && reference != null && reference > 0 ? current / reference * 100 : null;
-    const trend = battery.flatMap(({ time, capacity, odometer }) =>
-      time != null && capacity != null ? [{ time, capacity, odometer }] : []);
-    const sample = latest[0];
-    const range = sample ? estimatedFullRange(sample) : null;
-    return { current, reference, health, samples, lastSample, range, trend };
+  if (action === 'battery' || action === 'batteryDelta') {
+    const cursor = action === 'batteryDelta' && raw.from != null ? {
+      endMicros: integer(raw.from, 'from', 0, Number.MAX_SAFE_INTEGER),
+      id: integer(raw.id, 'id', 1, 2147483647)
+    } : undefined;
+    const delta = await query({ battery: batterySessions(car, cursor), latest: batteryRange(car) });
+    return action === 'batteryDelta' ? delta : summarizeBattery(delta.battery, delta.latest[0]);
   }
   const range = readRange(raw, action);
   const interval = between('start_date', range.from, range.to);

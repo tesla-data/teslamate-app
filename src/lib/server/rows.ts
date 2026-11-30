@@ -52,13 +52,13 @@ const chargePoint = projection({
 });
 export const projections = {
   vehicles: projection({ id: number, name: text, model: nullableText }),
-  overview, latest: projection({ soc: nullableNumber, range: nullableNumber }), drives: drive, drive, charges: charge, charge,
+  overview, latest: projection({ efficiency: nullableNumber, soc: nullableNumber, range: nullableNumber }), drives: drive, drive, charges: charge, charge,
   stateHistory: projection({ state: text, start: number, end: number }),
   totals: projection({ mode, energy: number }),
   positions: (row: GrafanaRow) => 'speed' in row ? { ...mapPoint(row), ...driveTelemetry(row) } : mapPoint(row),
   chargePoints: chargePoint, points: chargePoint,
-  battery: projection({ current: nullableNumber, reference: nullableNumber, samples: number,
-    lastSample: nullableNumber, time: nullableNumber, capacity: nullableNumber, odometer: nullableNumber }),
+  battery: projection({ id: number, endMicros: number, time: number, energy: number,
+    efficiency: nullableNumber, ratedRange: nullableNumber, soc: nullableNumber, odometer: nullableNumber }),
   days: projection({ time: number, distance: nullableNumber, duration: nullableNumber, drives: number, energy: nullableNumber }),
   updates: projection({ time: number, version: nullableText, duration: nullableNumber })
 };

@@ -117,7 +117,7 @@ test('drive and telemetry both select an individual vehicle and drive', async ()
 });
 
 test('battery reports the available sample count and leaves unavailable readings null', async () => {
-  const {source} = fixture({ battery: [{current: null, reference: null, samples: '0', capacity: null}] });
+  const {source} = fixture();
   assert.deepEqual(await queryData('battery', { car: 1 }, source),
     {current: null, reference: null, samples: 0, lastSample: null, trend: [], health: null, range: null});
 });

@@ -12,6 +12,7 @@ export function grafanaBaseUrl(input: string): string {
   return url.href.replace(/\/+$/, '');
 }
 
+const TIMEOUT_SECONDS = 60;
 const MAX_BYTES = 12 * 1024 * 1024;
 interface Datasource { type: string; uid: string }
 export type GrafanaRow = Record<string, unknown>;
@@ -86,7 +87,7 @@ function rows(value: unknown, refId: string): GrafanaRow[] {
 export async function runQueries(queries: Record<string, string>, { url, key, fetch: fetcher = globalThis.fetch }: GrafanaSource): Promise<Record<string, GrafanaRow[]>> {
   const base = url.replace(/\/+$/, '');
   async function request(path: string, payload?: object): Promise<unknown> {
-    const signal = AbortSignal.timeout(20000);
+    const signal = AbortSignal.timeout(TIMEOUT_SECONDS * 1000);
     const phase = payload ? Object.keys(queries).join(', ') + ' 查询' : '数据源发现';
     try {
       const response = await fetcher(base + path, {
@@ -107,7 +108,7 @@ export async function runQueries(queries: Record<string, string>, { url, key, fe
       return await readJson(response);
     } catch (error) {
       if (error instanceof DataError) throw error;
-      if (signal.aborted) throw new DataError(504, `Grafana ${phase}等待超过 20 秒（${path}）`);
+      if (signal.aborted) throw new DataError(504, `Grafana ${phase}等待超过 ${TIMEOUT_SECONDS} 秒（${path}）`);
       if (error instanceof SyntaxError) throw new DataError(502, 'Grafana ' + path + ' 没有返回有效 JSON');
       throw new DataError(502, '应用服务端无法读取 Grafana ' + path + '，请检查服务端网络和 HTTPS 连接');
     }

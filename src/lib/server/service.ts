@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { compareBatterySessions, summarizeBattery, type BatteryCursor, type BatterySession } from './battery.ts';
 import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
 
@@ -14,11 +16,12 @@ export interface ServiceContext {
 type Body = Record<string, unknown>;
 type ShareRecord = { owner: string; data: TripSnapshot };
 type CacheEntry<T> = { value: T; savedAt: number; expires: number };
+type BatteryCache = {credential: string; sessions: BatterySession[]; cursor?: BatteryCursor; value: DataMap['battery']; savedAt: number};
 type PublicAction = Exclude<DataAction, 'trip'>;
 type ServiceResult = Cached<DataMap[PublicAction]> | {path:string} | {ok:true};
 
 const HOUR = 3600000;
-const TTL = {chargeStats: 180, battery: 1800, updates: 300} satisfies Partial<Record<keyof QueryMap, number>>;
+const TTL = {chargeStats: 180, updates: 300} satisfies Partial<Record<keyof QueryMap, number>>;
 type CacheAction = keyof typeof TTL;
 const publicActions = new Set<string>(['vehicles', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery', 'stats', 'updates', 'positions'] satisfies PublicAction[]);
 const inFlight = new Map<string, Promise<unknown>>();
@@ -50,31 +53,66 @@ function isPublicAction(action: string): action is PublicAction {
   return publicActions.has(action);
 }
 
-async function cached<A extends CacheAction>(action: A, params: DataParams, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<QueryMap[A]>> {
-  const hash = await digest([connection.url, connection.key, action, params]);
-  const key = 'cache/v1/' + hash;
-  const entry = await ctx.store.get<CacheEntry<QueryMap[A]>>(key);
-  if (entry && entry.expires > Date.now()) return entry.value;
+function cacheDirectory(connection: GrafanaSource, car: number | undefined) {
+  return 'cache/' + createHash('md5').update(connection.url + car).digest('hex');
+}
+
+async function coalesced<T>(key: string, load: () => Promise<T>): Promise<T> {
   // workerd binds pending I/O to the request that initiated it.
-  const coalesce = typeof Bun !== 'undefined';
-  const pending = coalesce ? inFlight.get(key) : undefined;
-  // The digest includes the action; concurrent callers of this key have the same response type.
-  if (pending) return pending as Promise<Cached<QueryMap[A]>>;
-  const promise = (async (): Promise<Cached<QueryMap[A]>> => {
-    let value;
-    try { value = await ctx.query(action, params, connection); }
-    catch (e) {
-      if (entry && e instanceof Error && 'status' in e && typeof e.status === 'number' && [502,503,504].includes(e.status)) return {...entry.value,_cache:{stale:true,savedAt:entry.savedAt}};
-      throw e;
-    }
-    const savedAt = Date.now();
-    await ctx.store.put(key, {value, savedAt, expires: savedAt + TTL[action]*1000});
-    return value;
-  })();
-  if (!coalesce) return promise;
+  if (typeof Bun === 'undefined') return load();
+  const pending = inFlight.get(key);
+  if (pending) return pending as Promise<T>;
+  const promise = load();
   inFlight.set(key, promise);
   try { return await promise; }
   finally { inFlight.delete(key); }
+}
+
+function stale<T>(entry: {value: T; savedAt: number} | null, error: unknown): Cached<T> {
+  if (entry && error instanceof Error && 'status' in error && typeof error.status === 'number' &&
+      [502, 503, 504].includes(error.status)) {
+    return {...entry.value, _cache:{stale:true, savedAt:entry.savedAt}};
+  }
+  throw error;
+}
+
+async function cached<A extends CacheAction>(action: A, params: DataParams, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<QueryMap[A]>> {
+  const hash = await digest([connection.url, connection.key, action, params]);
+  const key = cacheDirectory(connection, params.car) + '/' + hash + '.json';
+  return coalesced(key, async () => {
+    const entry = await ctx.store.get<CacheEntry<QueryMap[A]>>(key);
+    if (entry && entry.expires > Date.now()) return entry.value;
+    let value;
+    try { value = await ctx.query(action, params, connection); }
+    catch (error) { return stale(entry, error); }
+    const savedAt = Date.now();
+    await ctx.store.put(key, {value, savedAt, expires: savedAt + TTL[action]*1000});
+    return value;
+  });
+}
+
+async function refreshBattery(car: number, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<DataMap['battery']>> {
+  const key = cacheDirectory(connection, car) + '/battery.json';
+  const credential = await digest([connection.url, car, connection.key]);
+  return coalesced(key + '/' + credential, async () => {
+    const saved = await ctx.store.get<BatteryCache>(key);
+    const entry = saved?.credential === credential ? saved : null;
+    let delta;
+    try { delta = await ctx.query('batteryDelta', {car, from:entry?.cursor?.endMicros, id:entry?.cursor?.id}, connection); }
+    catch (error) { return stale(entry, error); }
+    const sessions = new Map(entry?.sessions.map(session => [session.id, session]));
+    let cursor = entry?.cursor;
+    for (const session of delta.battery) {
+      sessions.set(session.id, session);
+      if (cursor == null || compareBatterySessions(session, cursor) > 0) {
+        cursor = {endMicros:session.endMicros, id:session.id};
+      }
+    }
+    const merged = Array.from(sessions.values());
+    const value = summarizeBattery(merged, delta.latest[0]);
+    await ctx.store.put<BatteryCache>(key, {credential, sessions:merged, cursor, value, savedAt:Date.now()});
+    return value;
+  });
 }
 
 export function handleAction(action: 'share', body: Body, ctx: ServiceContext): Promise<{path:string}>;
@@ -109,7 +147,8 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     ]);
     return {...list, ...stats};
   }
-  if (action === 'battery' || action === 'updates') return cached(action, params, ctx, connection);
+  if (action === 'battery') return refreshBattery(params.car!, ctx, connection);
+  if (action === 'updates') return cached(action, params, ctx, connection);
   if (action !== 'share') return ctx.query(action, params, connection);
 
   const {kind} = body;
