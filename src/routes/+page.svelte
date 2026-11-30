@@ -6,7 +6,7 @@
   import ShareForm from '$lib/ui/ShareForm.svelte';
   import ThemeSwitch from '$lib/ui/ThemeSwitch.svelte';
   import Icon from '$lib/ui/Icon.svelte';
-  import {nav,localDate,dayRange,request,when,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
+  import {nav,localDate,dayRange,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
   import type { Vehicle, DataParams } from '$lib/types.ts';
   import '$lib/ui/ui.css';
 
@@ -205,7 +205,7 @@
           {#if view==='drives' && shareOpen}<ShareForm {connection} {car} drive={detail?.action==='drive' ? detail.drive : null}/>{/if}
           {#if loading}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
-            {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {when(data._cache.savedAt)} 保存的记录。</p>{/if}
+            {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的记录。</p>{/if}
             {#if data.action==='drives' || data.action==='charges'}<Records {data} {detail} {detailBusy} {detailError} {id} {page} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
             {:else}<Dashboard {data} {vehicle}/>{/if}
           {/if}

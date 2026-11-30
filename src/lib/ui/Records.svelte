@@ -4,7 +4,7 @@
   import Chart from '$lib/Chart.svelte';
   import Metrics from './Metrics.svelte';
   import Icon from './Icon.svelte';
-  import {fmt,minutes,when,modes,type ListResult,type DetailResult,type Profile} from './format.ts';
+  import {fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult,type Profile} from './format.ts';
   export let data: ListResult;
   export let detail: DetailResult | null;
   export let detailError: string;
@@ -43,7 +43,7 @@
     {#if page>1 || data.hasMore}<div class="tm-paging"><button class="tm-btn" disabled={page<=1} on:click={()=>changePage(page-1)}>上一页</button><span>第 {page} 页</span><button class="tm-btn" disabled={!data.hasMore} on:click={()=>changePage(page+1)}>下一页</button></div>{/if}
   </section>
   <div class="tm-detail tm-stack">
-    {#if detail?._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，详情保存于 {when(detail._cache.savedAt)}。</p>{/if}
+    {#if detail?._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，详情保存于 {updatedAt(detail._cache.savedAt)}。</p>{/if}
     {#if id}<button class="tm-btn tm-mobile" on:click={()=>selectRecord(null)}><Icon name="back" size={15}/> 返回列表</button>{/if}
     {#if detailError}<section class="tm-panel"><p class="tm-msg error" role="alert">{detailError}</p><button class="tm-btn" on:click={retryDetail}>重试</button></section>
     {:else if detailBusy}<section class="tm-panel" role="status">读取详情中…</section>

@@ -40,9 +40,19 @@ export function readProfile(value: unknown): Profile | null {
 export const messageOf = (error: unknown): string => error instanceof Error ? error.message : '请求失败';
 type OptionalNumber = number | null | undefined;
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-const stamp = new Intl.DateTimeFormat('zh-CN', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false });
+const stampOptions = { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false } satisfies Intl.DateTimeFormatOptions;
+const stamp = new Intl.DateTimeFormat('zh-CN', stampOptions);
+const stampWithYear = new Intl.DateTimeFormat('zh-CN', { ...stampOptions, year:'numeric' });
 export const fmt = (value: OptionalNumber) => value == null || !Number.isFinite(value) ? '—' : number.format(value);
 export const when = (value: OptionalNumber) => value == null || !Number.isFinite(new Date(value).valueOf()) ? '—' : stamp.format(new Date(value));
+export function updatedAt(value: OptionalNumber, now = Date.now()) {
+  if (value == null || !Number.isFinite(new Date(value).getTime())) return '—';
+  const cutoff = new Date(now);
+  const day = cutoff.getDate();
+  cutoff.setDate(0); // Last day of the previous calendar month.
+  cutoff.setDate(Math.min(day, cutoff.getDate()));
+  return (value < cutoff.getTime() ? stampWithYear : stamp).format(value);
+}
 export function minutes(value: OptionalNumber) {
   if (value == null || !Number.isFinite(Number(value))) return '—';
   const min = Math.round(value);

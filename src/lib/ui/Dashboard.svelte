@@ -2,8 +2,9 @@
   import Chart from '$lib/Chart.svelte';
   import Icon from './Icon.svelte';
   import Metrics from './Metrics.svelte';
-  import {fmt,when,minutes,nav,type DashboardResult} from './format.ts';
+  import {fmt,updatedAt,minutes,nav,type DashboardResult} from './format.ts';
   import type { Vehicle } from '$lib/types.ts';
+  import {estimatedFullRange} from '$lib/range.ts';
   export let data: DashboardResult;
   export let vehicle: Vehicle | undefined;
   let mileage = false;
@@ -11,12 +12,17 @@
 </script>
 {#if data.action === 'overview'}
   {@const percentage = Math.min(100, Math.max(0, data.soc ?? 0))}
+  {@const fullRange = estimatedFullRange(data)}
   <div class="tm-stack">
     <section class="tm-hero"><small>当前车辆 · {states[data.state ?? ''] || data.state || '状态未知'}</small><h2>{vehicle?.name || 'Tesla'}</h2>
-      <strong>{fmt(data.soc)}% 电量</strong><div class="tm-battery"><b style:width={percentage+'%'}></b></div>
-      {#if data.time}<small>记录于 {when(data.time)}</small>{/if}
+      <div class="tm-charge-summary">
+        <strong>{data.soc == null ? '电量 —' : fmt(data.soc) + '% 电量'}</strong>
+        <span title="当前表显里程 / 推算满电里程">{data.range == null ? '—' : fmt(data.range) + 'KM'}/{fullRange == null ? '—' : fmt(fullRange) + 'KM'}</span>
+      </div>
+      <div class="tm-battery"><b style:width={percentage+'%'}></b></div>
+      {#if data.time != null}<small>记录于 {updatedAt(data.time)}</small>{/if}
     </section>
-    <Metrics items={[['总里程',fmt(data.odometer),'km'],['预计续航',fmt(data.range),'km'],['外部温度',fmt(data.temperature),'°C']]}/>
+    <Metrics items={[['总里程',fmt(data.odometer),'km'],['外部温度',fmt(data.temperature),'°C']]}/>
     <section><h2 class="tm-section-title">车辆记录</h2><div class="tm-grid">
       {#each nav.slice(1) as n}<a class="tm-tile" href={'#'+n[0]}><Icon name={n[2]}/>{n[1]}<Icon name="arrow" size={16}/></a>{/each}
     </div></section>
@@ -26,7 +32,7 @@
     <div class="tm-columns"><section class="tm-hero"><small>估算电池健康度</small><h2>{fmt(data.health)}<span style="font-size:.44em"> %</span></h2>
     <small>{data.health == null ? '充电记录不足，暂无法估算' : '当前可用容量相对于历史参考容量'}</small></section>
     <section class="tm-panel"><h2>容量估算</h2><Metrics items={[['当前可用',fmt(data.current),'kWh'],['历史参考',fmt(data.reference),'kWh']]}/>
-      <p class="tm-msg">有效充电样本 {fmt(data.samples)} 次{data.lastSample ? ' · '+when(data.lastSample) : ''}</p>
+      <p class="tm-msg">有效充电样本 {fmt(data.samples)} 次{data.lastSample != null ? ' · '+updatedAt(data.lastSample) : ''}</p>
       {#if data.range != null}<p class="tm-msg">满电预估续航 {fmt(data.range)} km</p>{/if}
     </section></div>
     <section class="tm-panel"><div class="tm-section-head"><h2>容量变化</h2><button class="tm-btn" aria-pressed={mileage} on:click={()=>mileage=!mileage}>{mileage?'按里程 · 切换至日期':'按日期 · 切换至里程'}</button></div>
@@ -44,6 +50,6 @@
     {:else}<div class="tm-empty">这个时段没有行驶统计</div>{/if}</section>
   </div>
 {:else if data.action === 'updates'}
-  <section class="tm-panel"><h2>车辆软件版本</h2>{#if data.updates?.length}<div class="tm-scroll"><table class="tm-rows"><thead><tr><th>版本</th><th>更新时间</th><th>耗时</th></tr></thead><tbody>{#each data.updates as u}<tr><td><strong>{u.version}</strong></td><td>{when(u.time)}</td><td>{minutes(u.duration)}</td></tr>{/each}</tbody></table></div>{:else}<div class="tm-empty">暂无软件更新记录</div>{/if}</section>
+  <section class="tm-panel"><h2>车辆软件版本</h2>{#if data.updates?.length}<div class="tm-scroll"><table class="tm-rows"><thead><tr><th>版本</th><th>更新时间</th><th>耗时</th></tr></thead><tbody>{#each data.updates as u}<tr><td><strong>{u.version}</strong></td><td>{updatedAt(u.time)}</td><td>{minutes(u.duration)}</td></tr>{/each}</tbody></table></div>{:else}<div class="tm-empty">暂无软件更新记录</div>{/if}</section>
 {/if}
 

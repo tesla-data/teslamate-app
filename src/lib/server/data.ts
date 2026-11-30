@@ -1,4 +1,5 @@
 import { DataError, runQueries } from './grafana.ts';
+import { estimatedFullRange } from '../range.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataAction, DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
@@ -70,7 +71,7 @@ export async function queryData(action: DataAction, raw: DataParams, source: Gra
     const trend = battery.flatMap(({ time, capacity, odometer }) =>
       time != null && capacity != null ? [{ time, capacity, odometer }] : []);
     const sample = latest[0];
-    const range = sample?.soc != null && sample.soc > 0 && sample.range != null ? sample.range / sample.soc * 100 : null;
+    const range = sample ? estimatedFullRange(sample) : null;
     return { current, reference, health, samples, lastSample, range, trend };
   }
   const range = readRange(raw, action);
