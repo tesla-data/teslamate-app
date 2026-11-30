@@ -1,0 +1,13 @@
+services:
+  teslamate-app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      ORIGIN: ${ORIGIN:-http://localhost:3000}
+    volumes:
+      - teslamate-data:/data
+
+volumes:
+  teslamate-data:

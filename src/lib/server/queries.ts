@@ -1,0 +1,149 @@
+// All interpolated IDs, epochs and page numbers originate in data.ts's integer validators.
+type Interval = { from: number; to: number };
+type Selection = { id: number } | Interval;
+export const millis = (field: string) => `(extract(epoch from ${field}) * 1000)::bigint`;
+const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZONE 'UTC')`;
+export const between = (field: string, from: number, to: number) =>
+  `${field} >= ${dateAt(from)} AND ${field} < ${dateAt(to)}`;
+
+export function driveRows(car: number, condition: string, paging = '') {
+  // Limit the driving rows before looking up labels, leave positions out of the list query.
+  return `SELECT d.id, ${millis('d.start_date')} AS start, ${millis('d.end_date')} AS "end",
+    d.distance, d.duration_min AS duration, d.speed_max AS "maxSpeed", d.power_max AS "maxPower",
+    coalesce(g1.name, a1.name, a1.road, a1.city) AS "from",
+    coalesce(g2.name, a2.name, a2.road, a2.city) AS "to"
+    FROM (SELECT * FROM drives WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}
+          ORDER BY start_date DESC, id DESC ${paging}) d
+    LEFT JOIN geofences g1 ON g1.id = d.start_geofence_id
+    LEFT JOIN geofences g2 ON g2.id = d.end_geofence_id
+    LEFT JOIN addresses a1 ON a1.id = d.start_address_id
+    LEFT JOIN addresses a2 ON a2.id = d.end_address_id
+    ORDER BY d.start_date DESC, d.id DESC`;
+}
+
+function chargerMode() {
+  // A positive phase count identifies AC. The fast-charger flag identifies DC.
+  // One representative populated sample avoids joining every sample into a GROUP BY.
+  return `LEFT JOIN LATERAL (
+    SELECT CASE WHEN c.fast_charger_present THEN 'dc'
+                WHEN c.fast_charger_present IS FALSE OR c.charger_phases > 0 THEN 'ac'
+                WHEN c.charger_phases = 0 AND c.charger_power > 0 THEN 'dc' END AS mode
+    FROM charges c WHERE c.charging_process_id = cp.id
+      AND c.charger_power > 0 AND (c.fast_charger_present IS NOT NULL OR c.charger_phases IS NOT NULL)
+    ORDER BY c.date LIMIT 1
+  ) charger ON true`;
+}
+
+export function chargeRows(car: number, condition: string, paging = '') {
+  return `SELECT cp.id, ${millis('cp.start_date')} AS start, ${millis('cp.end_date')} AS "end",
+    cp.charge_energy_added AS energy, cp.charge_energy_used AS "meterEnergy", cp.cost,
+    cp.duration_min AS duration, cp.start_battery_level AS "startSoc", cp.end_battery_level AS "endSoc",
+    coalesce(g.name, a.name, a.road, a.city) AS address, coalesce(charger.mode,'unknown') AS mode
+    FROM (SELECT * FROM charging_processes WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}
+          ORDER BY start_date DESC, id DESC ${paging}) cp
+    LEFT JOIN geofences g ON g.id = cp.geofence_id LEFT JOIN addresses a ON a.id = cp.address_id
+    ${chargerMode()} ORDER BY cp.start_date DESC, cp.id DESC`;
+}
+
+export function chargeTotals(car: number, condition: string) {
+  return `SELECT coalesce(charger.mode,'unknown') AS mode, sum(cp.charge_energy_added) AS energy
+    FROM charging_processes cp ${chargerMode()}
+    WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL AND cp.charge_energy_added > 0
+      AND ${condition} GROUP BY 1`;
+}
+
+export function positions(car: number, selection: Interval, mapOnly: boolean): string;
+export function positions(car: number, selection: { id: number }, mapOnly: false): string;
+export function positions(car: number, selection: Selection, mapOnly: boolean) {
+  if (mapOnly) {
+    if ('id' in selection) throw new TypeError('地图查询需要时间范围');
+    const { from, to } = selection;
+    // Aggregate a narrow key per time bucket before fetching coordinates. A hash
+    // aggregate can scan the selected period without sorting all its position rows.
+    const stride = Math.max(1, Math.ceil((to - from) / 10000));
+    const scope = `car_id = ${car} AND drive_id IS NOT NULL AND ${between('date', from, to)}
+      AND latitude IS NOT NULL AND longitude IS NOT NULL`;
+    return `WITH chosen AS (
+      SELECT min(id) AS id FROM positions WHERE ${scope}
+        GROUP BY floor((extract(epoch FROM date) * 1000 - ${from}) / ${stride})
+      UNION (SELECT id FROM positions WHERE ${scope} ORDER BY date DESC LIMIT 1)
+      UNION (SELECT id FROM positions WHERE ${scope} ORDER BY date ASC LIMIT 1)
+    ) SELECT ${millis('p.date')} AS time, p.latitude AS lat, p.longitude AS lon, p.drive_id AS "driveId"
+      FROM chosen JOIN positions p ON p.id = chosen.id ORDER BY p.date`;
+  }
+  const scope = 'id' in selection ? `drive_id = ${selection.id}` : between('date', selection.from, selection.to);
+  return sampled(`SELECT ${millis('date')} AS time, latitude AS lat, longitude AS lon, drive_id AS "driveId",
+    speed, power, battery_level AS soc, elevation, outside_temp AS temperature
+    FROM positions WHERE car_id = ${car} AND drive_id IS NOT NULL AND ${scope}`, 14000);
+}
+
+function sampled(sql: string, budget: number) {
+  return `WITH numbered AS (
+    SELECT observations.*, row_number() over (order by time) AS rn, count(*) over () AS n
+    FROM (${sql}) observations
+  ) SELECT * FROM numbered
+    WHERE rn = n OR (rn - 1) % greatest(ceil(n::numeric / ${budget})::bigint, 1) = 0
+    ORDER BY rn`;
+}
+
+export function chargePoints(car: number, selection: Selection) {
+  return sampled(`SELECT ${millis('c.date')} AS time, cp.id AS "chargeId", c.charger_power AS power,
+    c.battery_level AS soc, c.charger_voltage AS voltage, c.charger_actual_current AS current
+    FROM charging_processes cp JOIN charges c ON c.charging_process_id = cp.id
+    WHERE cp.car_id = ${car} AND ${'id' in selection ? 'cp.id = ' + selection.id : between('c.date', selection.from, selection.to)}`, 10000);
+}
+
+export function batterySessions(car: number) {
+  // TeslaMate 4.5 Battery Health: modal rated efficiency, last usable reading per
+  // qualifying charge, observed historical maximum, latest ten eligible sessions.
+  return `WITH efficiency AS (
+    SELECT coalesce(mode() within group (ORDER BY round((cp.charge_energy_added /
+      nullif(cp.end_rated_range_km - cp.start_rated_range_km, 0))::numeric, 3)), car.efficiency) * 100 AS factor
+    FROM cars car LEFT JOIN charging_processes cp ON cp.car_id = car.id
+      AND cp.duration_min > 10 AND cp.end_battery_level <= 95 AND cp.charge_energy_added > 0
+    WHERE car.id = ${car} GROUP BY car.efficiency
+  ), sessions AS (
+    SELECT cp.id, cp.end_date, p.odometer,
+      last_charge.rated_battery_range_km * e.factor / last_charge.usable_battery_level AS capacity,
+      row_number() over (order by cp.end_date DESC, cp.id DESC) AS recency
+    FROM charging_processes cp CROSS JOIN efficiency e
+    LEFT JOIN positions p ON p.id = cp.position_id
+    JOIN LATERAL (SELECT rated_battery_range_km, usable_battery_level
+      FROM charges WHERE charging_process_id = cp.id AND usable_battery_level > 0 AND rated_battery_range_km > 0
+      ORDER BY date DESC LIMIT 1) last_charge ON true
+    WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL AND cp.charge_energy_added >= e.factor AND e.factor > 0
+  ), summary AS (
+    SELECT avg(capacity) FILTER (WHERE recency <= 10) AS current,
+      max(capacity) AS reference, count(capacity) FILTER (WHERE recency <= 10) AS samples,
+      ${millis('max(end_date) FILTER (WHERE capacity IS NOT NULL)')} AS "lastSample" FROM sessions
+  ), trend AS (
+    SELECT ${millis("date_trunc('day',end_date)")} AS time, avg(capacity) AS capacity,
+      avg(odometer) AS odometer FROM sessions WHERE capacity IS NOT NULL GROUP BY 1
+  ) SELECT summary.*, trend.* FROM summary LEFT JOIN trend ON true ORDER BY time`;
+}
+
+export function overview(car: number) {
+  // TeslaMate indexes (car_id, date) for complete polled positions only.
+  return `WITH latest_position AS (
+    SELECT odometer, date, coalesce(usable_battery_level,battery_level) AS soc,
+      rated_battery_range_km AS range, outside_temp AS temperature FROM positions
+    WHERE car_id = ${car} AND ideal_battery_range_km IS NOT NULL
+    ORDER BY date DESC LIMIT 1
+  ), latest_session AS (
+    SELECT id, start_date, end_date FROM charging_processes WHERE car_id = ${car} ORDER BY start_date DESC LIMIT 1
+  ), latest_charge AS (
+    SELECT sample.* FROM latest_session cp
+    CROSS JOIN LATERAL (
+      SELECT c.date, coalesce(c.usable_battery_level,c.battery_level) AS soc,
+        c.rated_battery_range_km AS range, c.outside_temp AS temperature
+      FROM charges c WHERE c.charging_process_id = cp.id AND c.date >= cp.start_date
+      ORDER BY c.date DESC LIMIT 1
+    ) sample
+    WHERE cp.end_date IS NULL OR cp.end_date >= coalesce((SELECT date FROM latest_position), '-infinity'::timestamp)
+  ) SELECT (SELECT state FROM states WHERE car_id = ${car} ORDER BY start_date DESC LIMIT 1) AS state,
+    (SELECT odometer FROM latest_position) AS odometer, reading.* FROM (SELECT 1) seed LEFT JOIN (
+      SELECT ${millis('date')} AS time, soc, range, temperature FROM (
+        SELECT date,soc,range,temperature FROM latest_position UNION ALL SELECT * FROM latest_charge
+      ) observations ORDER BY date DESC LIMIT 1
+    ) reading ON true`;
+}

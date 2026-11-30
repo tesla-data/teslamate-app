@@ -1,0 +1,12 @@
+node_modules/
+.svelte-kit/
+.wrangler/
+build/
+dist/
+.qa/
+.data/
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+*.log

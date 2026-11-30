@@ -1,0 +1,69 @@
+# TeslaMate App
+
+在手机和桌面查看 TeslaMate 的行程轨迹、驾驶曲线、充电记录和电池健康。使用者在浏览器中填写自己实例的 Grafana URL 和 API key，可以在多个实例间切换。
+
+## Docker 快速开始
+
+在项目根目录执行 `docker compose up -d --build`，然后打开 [http://localhost:3000](http://localhost:3000)。Compose 会从本仓库构建 Bun 镜像，首次构建需要联网下载依赖。本地文件存储随容器启动，缓存和分享快照保存在挂载到 `/data` 的命名卷中。
+
+下面是完整的 `docker-compose.yml`，保存到与 `Dockerfile` 同一目录即可运行。
+
+```yaml
+services:
+  teslamate-app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      ORIGIN: ${ORIGIN:-http://localhost:3000}
+    volumes:
+      - teslamate-data:/data
+
+volumes:
+  teslamate-data:
+```
+
+从手机访问局域网主机或使用反向代理域名时，将 Compose 同级 `.env` 中的 `ORIGIN` 设为浏览器打开应用的完整源地址，包含协议、主机及非标准端口，例如 `https://trips.example.com`。然后运行 `docker compose up -d` 应用配置。
+
+## 连接 TeslaMate
+
+在设置中输入 TeslaMate **Grafana** 的基础 URL（包含部署子路径，如有）与可读取 TeslaMate 数据源的 Grafana service account token。连接信息保存在当前浏览器的本地存储中，查询时经应用服务端送往该实例。每台设备可各自配置。
+
+应用服务端直接访问使用者填写的 HTTP(S) 地址，支持 Grafana 子路径。如果应用与 Grafana 在同一 Docker 网络中，可在前端填写服务名，例如 `http://grafana:3000`。
+
+分享单次驾驶、一天或自选时间范围后，可把生成的链接直接发给访客。时间范围超过 48 小时时只保存绘制地图需要的位置数据。链接对应独立快照，请把它视为可访问所选轨迹的凭证。备份数据卷或存储桶中的 `shares/` 可保留已发布的分享；缓存位于 `cache/`。
+
+## 使用 S3 或阿里云 OSS
+
+在上面的 Compose 服务中，将下列项目加到已有的 `environment` 下。为私有存储桶准备允许读、写、删除对象的凭据，并通过部署环境或 Compose 的 `.env` 提供值。
+
+```yaml
+      STORAGE_DRIVER: s3
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+```
+
+AWS S3 按桶和区域定位服务。其他 S3 兼容服务可以额外设置 `S3_ENDPOINT`，例如 `http://minio:9000`。临时凭据可通过 `S3_SESSION_TOKEN` 传入。
+
+阿里云 OSS 使用 `STORAGE_DRIVER: oss`，例如杭州区域填写 `S3_REGION: cn-hangzhou`。应用会使用带桶名的虚拟主机地址，也可以通过 `S3_ENDPOINT` 指定完整的带桶名地址。更换后端时，请复制原有的 `shares/` 对象并保留相对路径，使现有链接继续可用。
+
+## 部署到 Cloudflare Workers
+
+1. 安装 Bun 1.4 以上版本及 Workers 构建所需的 Node.js 22.17 以上版本，在仓库根目录运行 `bun install --frozen-lockfile`。
+2. 运行 `bunx wrangler login` 登录。若有多个账户，可在 `wrangler.jsonc` 中填写 `account_id`。
+3. 首次部署时运行 `bunx wrangler r2 bucket create teslamate-app`。项目通过 `TESLAMATE_STORE` 绑定使用这个私有桶。
+4. 运行 `bun run build:worker`，然后执行 `bunx wrangler deploy`。本地预览构建产物可使用 `bunx wrangler dev`。
+
+## 本地开发
+
+```sh
+bun install --frozen-lockfile
+bun run dev
+bun run check
+bun test
+```
+
+Bun 开发服务默认把数据写入工作目录的 `.data/`。生产构建与启动命令为 `bun run build` 和 `bun run start`。两种生产构建均先运行严格 TypeScript 检查，覆盖应用、Svelte 组件、Vite 配置和测试。

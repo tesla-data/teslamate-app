@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { queryData } from '../src/lib/server/data.ts';
+import { DataError, grafanaBaseUrl } from '../src/lib/server/grafana.ts';
+import type { GrafanaSource, DataAction, DataParams } from '../src/lib/types.ts';
+
+test('Grafana base URLs support public, private, Docker and proxy networks', () => {
+  for (const base of ['https://example.org/grafana', 'http://grafana:3000', 'http://192.168.1.2', 'https://198.18.0.101', 'http://[::1]:3000']) {
+    assert.equal(grafanaBaseUrl(base + '/'), base);
+  }
+  for (const invalid of ['file:///tmp', 'https://user:password@example.org', 'https://example.org/?key=x', 'invalid']) {
+    assert.throws(() => grafanaBaseUrl(invalid), {status:400});
+  }
+});
+
+interface FixtureQuery { refId: string; datasource: { uid: string }; rawSql: string }
+function fixture(tables: Record<string, Record<string, unknown>[]> = {}) {
+  const requests: FixtureQuery[] = [];
+  const source: GrafanaSource = {
+    url: 'https://grafana.example/prefix', key: 'test-only',
+    async fetch(url, init) {
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-only');
+      assert.equal(init.redirect, 'manual');
+      if (url.endsWith('/api/datasources')) return Response.json([{ name: 'TeslaMate', type: 'postgres', uid: 'custom' }]);
+      assert.equal(url, 'https://grafana.example/prefix/api/ds/query');
+      assert.equal(typeof init.body, 'string');
+      const { queries }: { queries: FixtureQuery[] } = JSON.parse(String(init.body));
+      const results: Record<string, unknown> = {};
+      for (const q of queries) {
+        requests.push(q);
+        assert.equal(q.datasource.uid, 'custom');
+        const rows = tables[q.refId] ?? [];
+        const names = Object.keys(rows[0] ?? {});
+        results[q.refId] = { frames: [{ schema: { fields: names.map(name => ({ name })) },
+          data: { values: names.map(name => rows.map(row => row[name])) } }] };
+      }
+      return Response.json({results});
+    }
+  };
+  return { source, requests };
+}
+
+test('opening overview after connecting reuses datasource discovery for the same credentials', async () => {
+  const paths: string[] = [];
+  const source: GrafanaSource = {url:'https://overview.example',key:'a',async fetch(url) {
+    paths.push(new URL(url).pathname);
+    if (url.endsWith('/api/datasources')) return Response.json([{type:'postgres',name:'TeslaMate',uid:'custom'}]);
+    return Response.json({results:{vehicles:{frames:[]},overview:{frames:[]}}});
+  }};
+  await queryData('vehicles',{},source);
+  await queryData('overview',{car:1},source);
+  await queryData('overview',{car:1},{...source,key:'b'});
+  assert.deepEqual(paths,['/api/datasources','/api/ds/query','/api/ds/query','/api/datasources','/api/ds/query']);
+});
+
+test('overview identifies the Grafana request that timed out', async () => {
+  for (const phase of ['/api/datasources','/api/ds/query']) {
+    const source: GrafanaSource = {url:'https://timeout.example',key:'fixture',fetch:async url => url.endsWith(phase)
+      ? new Response(null,{status:504})
+      : Response.json([{type:'postgres',name:'TeslaMate',uid:'custom'}])};
+    await assert.rejects(queryData('overview',{car:1},source), error=>error instanceof DataError && error.status===504 && error.message.includes(phase));
+  }
+});
+
+test('exactly two days includes detailed series and one millisecond longer fetches only map columns', async () => {
+  const full = fixture();
+  const params = { car: 7, from: 0, to: 172800000 };
+  const trip = await queryData('trip', params, full.source);
+  assert.deepEqual(Object.keys(trip).sort(), ['chargePoints', 'charges', 'drives', 'positions']);
+  const longer = fixture();
+  await queryData('trip', {...params, to: params.to + 1}, longer.source);
+  assert.deepEqual(longer.requests.map(q => q.refId), ['positions']);
+  assert.doesNotMatch(longer.requests[0].rawSql, /speed|power|temperature|charging_processes/i);
+});
+
+test('charges aggregate the entire selection even on a later page', async () => {
+  const {source, requests} = fixture({
+    charges: Array.from({ length: 51 }, (_, id) => ({id, start: 1000, end: 2000, mode: 'unknown'})),
+    totals: [{mode: 'ac', energy: '35.5'}, {mode: 'dc', energy: '15'}, {mode: 'unknown', energy: '3'}]
+  });
+  const data = await queryData('charges', {car: 1, page: 2}, source);
+  assert.equal(data.charges.length, 50);
+  assert.equal(data.hasMore, true);
+  assert.deepEqual(data.totals, {total: 53.5, ac: 35.5, dc: 15, unknown: 3});
+  assert.match(requests[0].rawSql, /LIMIT 51 OFFSET 50/);
+  assert.doesNotMatch(requests[1].rawSql, /OFFSET/);
+});
+
+test('drive and telemetry both select an individual vehicle and drive', async () => {
+  const {source, requests} = fixture({drive: [{id: '12', from: '100', distance: '10.2', start: 1000, end: 2000}]});
+  const data = await queryData('drive', {car: 7, id: 12}, source);
+  assert.equal(data.drive.id, 12);
+  assert.equal(data.drive.from, '100');
+  assert.equal(data.drive.distance, 10.2);
+  assert.match(requests[0].rawSql, /car_id = 7.+id = 12/);
+  assert.match(requests[1].rawSql, /car_id = 7.+drive_id = 12/);
+});
+
+test('battery reports the available sample count and leaves unavailable readings null', async () => {
+  const {source} = fixture({ battery: [{current: null, reference: null, samples: '0', capacity: null}] });
+  assert.deepEqual(await queryData('battery', { car: 1 }, source),
+    {current: null, reference: null, samples: 0, lastSample: null, trend: [], health: null, range: null});
+});
+
+test('invalid numeric parameters are rejected before any Grafana request', async () => {
+  const invalid: [DataAction, DataParams][] = [['drive', {car: 2,id: NaN}], ['drives', {car: 2, page: -1}],
+    ['trip', {car: 1, from: 100, to: 60}]];
+  for (const [action, params] of invalid) {
+    const {source, requests} = fixture();
+    await assert.rejects(queryData(action, params, source), {status: 400});
+    assert.deepEqual(requests, []);
+  }
+});
+
+test('a successful HTTP response carrying a per-query permission error cannot trigger stale fallback', async () => {
+  const source: GrafanaSource = {
+    url: 'https://grafana.example', key: 'test-only',
+    fetch: async path => path.endsWith('/api/datasources')
+      ? new Response(null, {status: 403})
+      : Response.json({results: {vehicles: {error: 'permission denied', status: 403}}})
+  };
+  await assert.rejects(queryData('vehicles', {}, source), {status: 403});
+});
+
+test('overview reports a database statement timeout inside a successful Grafana response', async () => {
+  const source: GrafanaSource = {url:'https://sql.example',key:'fixture',fetch:async url => url.endsWith('/api/datasources')
+    ? Response.json([{type:'postgres',name:'TeslaMate',uid:'custom'}])
+    : Response.json({results:{overview:{status:500,error:'canceling statement due to statement timeout'}}})};
+  await assert.rejects(queryData('overview',{car:1},source),error=>error instanceof DataError && error.status===504 && error.message.includes('数据源返回超时'));
+});
+
+test('legacy Grafana tables and modern frames decode to the same vehicle contract', async () => {
+  const source: GrafanaSource = {
+    url: 'https://legacy.example', key: 'fixture',
+    fetch: async url => url.endsWith('/api/datasources')
+      ? Response.json([{type:'postgres',name:'TeslaMate',uid:'custom'}])
+      : Response.json({results:{vehicles:{tables:[{
+          columns:[{text:'id'},{text:'name'},{text:'model'}], rows:[['7','123','3']]
+        }]}}})
+  };
+  const frames = fixture({vehicles: [{id: '7', name: '123', model: '3'}]});
+  assert.deepEqual(await queryData('vehicles', {}, source), await queryData('vehicles', {}, frames.source));
+});
+
+test('malformed required numeric fields from Grafana are rejected at the boundary', async () => {
+  const {source} = fixture({vehicles:[{id:'invalid',name:'Test',model:null}]});
+  await assert.rejects(queryData('vehicles', {}, source), {status: 502});
+});

@@ -1,0 +1,34 @@
+{
+  "name": "teslamate-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "imports": {
+    "#lib/*": "./src/lib/*",
+    "#runtime-store": "./src/lib/server/storage/bun.ts"
+  },
+  "scripts": {
+    "dev": "bun --bun vite dev",
+    "check": "bun --bun svelte-kit sync && bun --bun tsc -p tsconfig.json && bun --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "build": "bun run check && bun --bun vite build",
+    "build:worker": "bun run check && vite build --mode worker",
+    "start": "bun ./build",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261117.1",
+    "@sveltejs/adapter-bun": "1.0.2",
+    "@sveltejs/adapter-cloudflare": "9.0.0",
+    "@sveltejs/kit": "3.4.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "bun-types": "1.4.5",
+    "svelte": "5.57.3",
+    "svelte-check": "4.7.8",
+    "typescript": "6.0.3",
+    "vite": "8.3.8",
+    "wrangler": "4.163.0"
+  }
+}

@@ -1,0 +1,120 @@
+export interface DataParams {
+  car?: number;
+  id?: number;
+  from?: number;
+  to?: number;
+  page?: number;
+  timezone?: string;
+}
+
+export interface GrafanaSource {
+  url: string;
+  key: string;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+export interface Vehicle { id: number; name: string; model: string | null }
+
+export interface Drive {
+  id: number;
+  start: number;
+  end: number;
+  from: string | null;
+  to: string | null;
+  distance: number | null;
+  duration: number | null;
+  maxSpeed: number | null;
+  maxPower: number | null;
+}
+
+export type ChargeMode = 'ac' | 'dc' | 'unknown';
+export interface Charge {
+  id: number;
+  start: number;
+  end: number;
+  energy: number | null;
+  meterEnergy: number | null;
+  duration: number | null;
+  cost: number | null;
+  startSoc: number | null;
+  endSoc: number | null;
+  address: string | null;
+  mode: ChargeMode;
+}
+
+export interface ChartPoint {
+  time: number;
+}
+export interface Point extends ChartPoint {
+  lat: number | null;
+  lon: number | null;
+  driveId?: number;
+  speed?: number | null;
+  power?: number | null;
+  soc?: number | null;
+  elevation?: number | null;
+  temperature?: number | null;
+}
+export interface ChargePoint extends ChartPoint {
+  chargeId: number;
+  power: number | null;
+  soc: number | null;
+  voltage: number | null;
+  current: number | null;
+}
+export interface TripData {
+  positions: Point[];
+  drive?: Drive;
+  drives?: Drive[];
+  charges?: Charge[];
+  chargePoints?: ChargePoint[];
+  kind?: 'drive' | 'day' | 'range' | 'map';
+  from?: number;
+  to?: number;
+}
+export type TripSnapshot =
+  | { kind: 'drive'; drive: Drive; positions: Point[] }
+  | { kind: 'day' | 'range'; from: number; to: number; positions: Point[]; drives: Drive[]; charges: Charge[]; chargePoints: ChargePoint[] }
+  | { kind: 'map'; from: number; to: number; positions: Pick<Point, 'time' | 'lat' | 'lon' | 'driveId'>[] };
+
+export interface OverviewData {
+  state?: string | null;
+  soc?: number | null;
+  range?: number | null;
+  temperature?: number | null;
+  time?: number | null;
+  odometer?: number | null;
+}
+export interface BatteryPoint extends ChartPoint { capacity: number; odometer: number | null }
+export interface BatteryData {
+  current: number | null;
+  reference: number | null;
+  samples: number;
+  lastSample: number | null;
+  health: number | null;
+  range: number | null;
+  trend: BatteryPoint[];
+}
+export interface DayStat extends ChartPoint {
+  drives: number;
+  distance: number | null;
+  duration: number | null;
+  energy: number | null;
+}
+export interface PageInfo { hasMore: boolean; page: number }
+export interface CacheMeta { stale: boolean; savedAt: number }
+export type Cached<T> = T & { _cache?: CacheMeta };
+export interface DataMap {
+  vehicles: { vehicles: Vehicle[] };
+  overview: OverviewData;
+  drives: PageInfo & { drives: Drive[] };
+  drive: { drive: Drive; positions: Point[] };
+  charges: PageInfo & { charges: Charge[]; totals: Record<ChargeMode | 'total', number> };
+  charge: { charge: Charge; points: ChargePoint[] };
+  positions: { positions: Point[] };
+  trip: TripData;
+  battery: BatteryData;
+  stats: { drives: number; distance: number; duration: number; energy: number; days: DayStat[] };
+  updates: { updates: { time: number; duration: number | null; version: string | null }[] };
+}
+export type DataAction = keyof DataMap;

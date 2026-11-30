@@ -1,0 +1,196 @@
+<script lang="ts">
+  import {onMount} from 'svelte';
+  import Settings from '$lib/ui/Settings.svelte';
+  import Records from '$lib/ui/Records.svelte';
+  import Dashboard from '$lib/ui/Dashboard.svelte';
+  import ShareForm from '$lib/ui/ShareForm.svelte';
+  import ThemeSwitch from '$lib/ui/ThemeSwitch.svelte';
+  import Icon from '$lib/ui/Icon.svelte';
+  import {nav,localDate,dayRange,request,when,isProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
+  import type { Vehicle, DataParams } from '$lib/types.ts';
+  import '$lib/ui/ui.css';
+
+  const profileKey='tm-connections-v1', currentKey='tm-active-connection';
+  let profiles: Profile[] = [], connection: Profile | null = null;
+  let vehicles: Vehicle[] = [], car: number | null = null;
+  let view: ViewAction | 'settings' = 'overview', id: number | null = null, page=1;
+  let data: PageResult | null = null, detail: DetailResult | null = null;
+  let ready=false, connecting=false, loading=false, detailBusy=false;
+  let error='', detailError='', shareOpen=false, allDates=false;
+  let start='', end='';
+  let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
+  const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
+  $: vehicle = vehicles.find(v=>Number(v.id)===Number(car));
+  $: isSettings = !connection || view==='settings';
+  $: title = isSettings ? '实例设置' : nav.find(n=>n[0]===view)?.[1] || '车辆概览';
+
+  function save() {
+    localStorage.setItem(profileKey,JSON.stringify(profiles));
+    if (connection) localStorage.setItem(currentKey,connection.id);
+    else localStorage.removeItem(currentKey);
+  }
+  function restore() {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(profileKey) || '[]');
+      profiles = Array.isArray(stored) ? stored.filter(isProfile) : [];
+    } catch {profiles=[]}
+    if (!profiles.length) {
+      const url = localStorage.getItem('teslamate_api_urlbase');
+      const key = localStorage.getItem('teslamate_apikey');
+      if (url && key) {profiles=[{id:profileId(),url,key}];save()}
+    }
+  }
+  function defaults() {
+    const today = new Date(), first = new Date(today);
+    first.setDate(first.getDate()-29);
+    start = localDate(first); end=localDate(today); allDates=view==='charges';
+  }
+  function parseRoute(): {tab: ViewAction | 'settings'; record: number | null} {
+    const [tab,search=''] = window.location.hash.slice(1).split('?');
+    const next = tab==='settings' ? tab : nav.find(n=>n[0]===tab)?.[0] ?? 'overview';
+    const value = new URLSearchParams(search).get('id');
+    return {tab:next,record:['drives','charges'].includes(next) && /^[1-9]\d*$/.test(value || '') ? Number(value) : null};
+  }
+  function route(force=false) {
+    const {tab,record}=parseRoute(), tabChanged=view!==tab, recordChanged=record!==id;
+    view=tab; id=record;
+    if(tabChanged || force) {
+      page=1; shareOpen=false; defaults(); refresh();
+    } else if(recordChanged) loadDetail();
+  }
+  function selectRecord(value: number | null) {
+    window.location.hash=view+(value?'?id='+value:'');
+  }
+  function resetRecord() {
+    id=null;
+    history.replaceState(history.state,'','#'+view);
+    detailController?.abort();detail=null;detailBusy=false;detailError='';
+  }
+  function changePage(value: number) {page=value;resetRecord();refresh()}
+  function applyFilter() {
+    try {if(!allDates) dayRange(start,end)}
+    catch(err){error=messageOf(err);return}
+    page=1;resetRecord();refresh();
+  }
+  async function connect(profile: Profile,goHome=true) {
+    connectController?.abort();
+    const abort = connectController = new AbortController();
+    connecting=true;error='';
+    try {
+      const url=new URL(profile.url);
+      if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.hash || url.search) throw Error('请输入有效的 HTTP 或 HTTPS Grafana 地址');
+      const normalized=url.href.replace(/\/+$/,'');
+      const existing=profiles.find(p=>p.id===profile.id || (!profile.id && p.url===normalized));
+      const next={...existing,...profile,url:normalized,id:existing?.id || profileId()};
+      const found = (await request('vehicles',next,{},abort.signal)).vehicles;
+      if (abort.signal.aborted) return false;
+      if (!Array.isArray(found) || !found.length) throw Error('这个实例中没有可访问的车辆');
+      connection=next;vehicles=found;car=found.find(v=>v.id===next.car)?.id ?? found[0].id;
+      profiles=[...profiles.filter(p=>p.id!==next.id),{...next,car}];save();
+      if (goHome) history.replaceState(history.state,'','#overview');
+      route(true);
+      return true;
+    } catch(err) {
+      if (!abort.signal.aborted) error=messageOf(err);
+      return false;
+    } finally {if(connectController===abort) connecting=false}
+  }
+  function remove(identifier: string) {
+    connectController?.abort();connecting=false;
+    profiles=profiles.filter(p=>p.id!==identifier);
+    if (connection?.id===identifier) {
+      queryController?.abort();detailController?.abort();
+      connection=null;vehicles=[];car=null;data=null;detail=null;error='';
+    }
+    save();
+    localStorage.removeItem('teslamate_api_urlbase');localStorage.removeItem('teslamate_apikey');
+  }
+  function changeCar(value: string) {
+    const selectedCar=Number(value);
+    car=selectedCar;
+    profiles=profiles.map(p=>p.id===connection?.id?{...p,car:selectedCar}:p);save();
+    resetRecord();page=1;shareOpen=false;refresh();
+  }
+  async function loadDetail() {
+    detailController?.abort();detail=null;detailError='';detailBusy=false;
+    if (!connection || car===null || !id || !['drives','charges'].includes(view)) return;
+    const abort=detailController=new AbortController();
+    detailBusy=true;
+    try {
+      const result=await request(view==='drives'?'drive':'charge',connection,{car,id},abort.signal);
+      if(!abort.signal.aborted) detail=result;
+    } catch(err) {if(!abort.signal.aborted) detailError=messageOf(err)}
+    finally {if(detailController===abort) detailBusy=false}
+  }
+  async function refresh() {
+    queryController?.abort();data=null;error='';loading=false;loadDetail();
+    if (!connection || view==='settings' || !car) return;
+    const abort=queryController=new AbortController();
+    loading=true;
+    try {
+      const params: DataParams={car,page};
+      if (view==='stats') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (['drives','charges','stats'].includes(view) && !allDates) Object.assign(params,dayRange(start,end));
+      const result=await request(view,connection,params,abort.signal);
+      if(!abort.signal.aborted) data=result;
+    } catch(err) {if(!abort.signal.aborted) error=messageOf(err)}
+    finally {if(queryController===abort) loading=false}
+  }
+  onMount(()=>{
+    restore();defaults();route();
+    const saved=profiles.find(p=>p.id===localStorage.getItem(currentKey)) || profiles[0];
+    if(saved) connect(saved,false);
+    ready=true;
+    const handle=()=>route();
+    window.addEventListener('hashchange',handle);
+    return ()=>{window.removeEventListener('hashchange',handle);connectController?.abort();queryController?.abort();detailController?.abort()};
+  });
+</script>
+<svelte:head><title>{title} · TeslaMate</title><meta name="description" content="TeslaMate 行程、充电与车辆数据"/></svelte:head>
+
+<div class="tm-shell">
+  <aside class="tm-sidebar">
+    <a class="tm-brand" href="#overview"><span class="tm-mark"><Icon name="route" size={25}/></span>TeslaMate</a>
+    <nav class="tm-nav" aria-label="主导航">
+      {#each nav as n}<a href={'#'+n[0]} class:active={!isSettings && view===n[0]} aria-current={!isSettings && view===n[0]?'page':undefined}><Icon name={n[2]}/>{n[1]}</a>{/each}
+      <a class="tm-mobile" href="#settings" class:active={isSettings}><Icon name="gear"/>设置</a>
+    </nav>
+    <div class="tm-rail-end"><a class="tm-nav-button" class:active={isSettings} href="#settings"><Icon name="gear"/>实例设置</a></div>
+  </aside>
+  <main class="tm-main">
+    <header class="tm-topbar">
+      <a class="tm-brand" href="#overview"><span class="tm-mark"><Icon name="route"/></span>TeslaMate</a>
+      <div class="tm-tools">{#if connection}<Icon name="car"/><select aria-label="当前车辆" value={car} on:change={e=>changeCar(e.currentTarget.value)}>{#each vehicles as v}<option value={v.id}>{v.name || '车辆 '+v.id}</option>{/each}</select>{:else}<span class="tm-label">车辆数据</span>{/if}</div>
+      <div class="tm-tools">
+        {#if connection}<button class="tm-icon-button" aria-label="刷新数据" title="刷新数据" disabled={loading || connecting} on:click={()=>view==='settings' && connection?connect(connection,false):refresh()}><Icon name="refresh" size={17}/></button>{/if}
+        <ThemeSwitch/>
+      </div>
+    </header>
+    <div class="tm-content">
+      <div class="tm-heading"><div><h1>{title}</h1>{#if connection}<small>{connection.url}</small>{/if}</div>
+      {#if !isSettings && view==='drives'}<button class="tm-btn" on:click={()=>shareOpen=!shareOpen} aria-expanded={shareOpen}><Icon name="share" size={16}/>{shareOpen?'收起分享':'分享行程'}</button>{/if}</div>
+      {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
+      {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
+      {:else if !connection || car===null || view==='settings'}
+        <Settings {profiles} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
+      {:else}
+        {#if ['drives','charges','stats'].includes(view)}
+          <form class="tm-filters" on:submit|preventDefault={applyFilter}>
+            {#if view==='charges'}<label>时间范围<select value={allDates?'all':'range'} on:change={event=>{allDates=event.currentTarget.value==='all';applyFilter()}}><option value="all">全部记录</option><option value="range">选择日期</option></select></label>{/if}
+            {#if !allDates}<label>开始日期<input type="date" required bind:value={start}/></label><label>结束日期<input type="date" required min={start} bind:value={end}/></label><button class="tm-btn">应用筛选</button>{/if}
+          </form>
+        {/if}
+        <div class="tm-stack">
+          {#if view==='drives' && shareOpen}<ShareForm {connection} {car} drive={detail?.action==='drive' ? detail.drive : null}/>{/if}
+          {#if loading}<section class="tm-panel" role="status">正在读取车辆数据…</section>
+          {:else if data}
+            {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {when(data._cache.savedAt)} 保存的记录。</p>{/if}
+            {#if data.action==='drives' || data.action==='charges'}<Records {data} {detail} {detailBusy} {detailError} {id} {page} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
+            {:else}<Dashboard {data} {vehicle}/>{/if}
+          {/if}
+        </div>
+      {/if}
+    </div>
+  </main>
+</div>
+
