@@ -6,7 +6,7 @@
   import ShareForm from '$lib/ui/ShareForm.svelte';
   import ThemeSwitch from '$lib/ui/ThemeSwitch.svelte';
   import Icon from '$lib/ui/Icon.svelte';
-  import {nav,localDate,dayRange,request,when,isProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
+  import {nav,localDate,dayRange,request,when,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
   import type { Vehicle, DataParams } from '$lib/types.ts';
   import '$lib/ui/ui.css';
 
@@ -16,7 +16,7 @@
   let view: ViewAction | 'settings' = 'overview', id: number | null = null, page=1;
   let data: PageResult | null = null, detail: DetailResult | null = null;
   let ready=false, connecting=false, loading=false, detailBusy=false;
-  let error='', detailError='', shareOpen=false, allDates=false;
+  let error='', connectionError='', detailError='', shareOpen=false, allDates=false;
   let start='', end='';
   let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
   const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
@@ -32,7 +32,7 @@
   function restore() {
     try {
       const stored: unknown = JSON.parse(localStorage.getItem(profileKey) || '[]');
-      profiles = Array.isArray(stored) ? stored.filter(isProfile) : [];
+      profiles = Array.isArray(stored) ? stored.map(readProfile).filter(p=>p!==null) : [];
     } catch {profiles=[]}
     if (!profiles.length) {
       const url = localStorage.getItem('teslamate_api_urlbase');
@@ -72,31 +72,46 @@
     catch(err){error=messageOf(err);return}
     page=1;resetRecord();refresh();
   }
-  async function connect(profile: Profile,goHome=true) {
+  function remember(profile: Profile) {
+    connection=profile;
+    profiles=[...profiles.filter(p=>p.id!==profile.id),profile];
+    save();
+  }
+  async function connect(profile: Profile,goHome=true,restored=false) {
     connectController?.abort();
     const abort = connectController = new AbortController();
-    connecting=true;error='';
+    connecting=true;connectionError='';
     try {
       const url=new URL(profile.url);
       if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.hash || url.search) throw Error('请输入有效的 HTTP 或 HTTPS Grafana 地址');
       const normalized=url.href.replace(/\/+$/,'');
       const existing=profiles.find(p=>p.id===profile.id || (!profile.id && p.url===normalized));
-      const next={...existing,...profile,url:normalized,id:existing?.id || profileId()};
+      const next={id:existing?.id || profileId(),url:normalized,key:profile.key};
       const found = (await request('vehicles',next,{},abort.signal)).vehicles;
       if (abort.signal.aborted) return false;
-      if (!Array.isArray(found) || !found.length) throw Error('这个实例中没有可访问的车辆');
-      connection=next;vehicles=found;car=found.find(v=>v.id===next.car)?.id ?? found[0].id;
-      profiles=[...profiles.filter(p=>p.id!==next.id),{...next,car}];save();
-      if (goHome) history.replaceState(history.state,'','#overview');
-      route(true);
+      if (!Array.isArray(found)) throw Error('服务器返回了无效的车辆列表');
+      const sameSource=existing?.url===next.url && existing.key===next.key;
+      if (!found.length && !sameSource) throw Error('这个实例中没有可访问的车辆');
+      const previous=sameSource ? profiles.find(p=>p.id===next.id)?.car : undefined;
+      const selected=found.find(v=>v.id===previous)?.id ?? found[0]?.id;
+      const changed=car!==(selected ?? null);
+      vehicles=found;car=selected ?? null;
+      remember({...next,vehicles:found,car:selected});
+      if (restored) {
+        if (changed) {resetRecord();page=1;shareOpen=false;refresh()}
+      } else {
+        if (goHome) history.replaceState(history.state,'','#overview');
+        route(true);
+      }
+      if (!found.length) throw Error('这个实例中没有可访问的车辆');
       return true;
     } catch(err) {
-      if (!abort.signal.aborted) error=messageOf(err);
+      if (!abort.signal.aborted) connectionError=messageOf(err);
       return false;
     } finally {if(connectController===abort) connecting=false}
   }
   function remove(identifier: string) {
-    connectController?.abort();connecting=false;
+    connectController?.abort();connecting=false;connectionError='';
     profiles=profiles.filter(p=>p.id!==identifier);
     if (connection?.id===identifier) {
       queryController?.abort();detailController?.abort();
@@ -106,9 +121,9 @@
     localStorage.removeItem('teslamate_api_urlbase');localStorage.removeItem('teslamate_apikey');
   }
   function changeCar(value: string) {
-    const selectedCar=Number(value);
-    car=selectedCar;
-    profiles=profiles.map(p=>p.id===connection?.id?{...p,car:selectedCar}:p);save();
+    if (!connection) return;
+    car=Number(value);
+    remember({...connection,car});
     resetRecord();page=1;shareOpen=false;refresh();
   }
   async function loadDetail() {
@@ -137,9 +152,14 @@
     finally {if(queryController===abort) loading=false}
   }
   onMount(()=>{
-    restore();defaults();route();
+    restore();
     const saved=profiles.find(p=>p.id===localStorage.getItem(currentKey)) || profiles[0];
-    if(saved) connect(saved,false);
+    if (saved?.vehicles?.length) {
+      connection=saved;vehicles=saved.vehicles;
+      car=vehicles.find(v=>v.id===saved.car)?.id ?? vehicles[0].id;
+    }
+    route(true);
+    if(saved) connect(saved,false,connection!==null);
     ready=true;
     const handle=()=>route();
     window.addEventListener('hashchange',handle);
@@ -169,6 +189,7 @@
     <div class="tm-content">
       <div class="tm-heading"><div><h1>{title}</h1>{#if connection}<small>{connection.url}</small>{/if}</div>
       {#if !isSettings && view==='drives'}<button class="tm-btn" on:click={()=>shareOpen=!shareOpen} aria-expanded={shareOpen}><Icon name="share" size={16}/>{shareOpen?'收起分享':'分享行程'}</button>{/if}</div>
+      {#if connectionError}<div class="tm-panel" role="alert"><p class="tm-msg error">{connectionError}</p></div>{/if}
       {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
       {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
       {:else if !connection || car===null || view==='settings'}

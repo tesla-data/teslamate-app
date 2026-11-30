@@ -1,10 +1,11 @@
-import type {Cached, DataAction, DataMap, DataParams} from '$lib/types.ts';
+import type {Cached, DataAction, DataMap, DataParams, Vehicle} from '$lib/types.ts';
 
 export interface Profile {
   id: string;
   url: string;
   key: string;
   car?: number;
+  vehicles?: Vehicle[];
 }
 
 export type ShareParams =
@@ -24,10 +25,17 @@ export type DetailResult = ResponseMap['drive' | 'charge'];
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
-export function isProfile(value: unknown): value is Profile {
-  return isObject(value) && typeof value.id === 'string' && !!value.id &&
-    typeof value.url === 'string' && !!value.url && typeof value.key === 'string' && !!value.key &&
-    (value.car === undefined || Number.isSafeInteger(value.car));
+export function readProfile(value: unknown): Profile | null {
+  if (!isObject(value) || typeof value.id !== 'string' || !value.id ||
+    typeof value.url !== 'string' || !value.url || typeof value.key !== 'string' || !value.key) return null;
+  const vehicles = value.vehicles;
+  return {
+    id: value.id, url: value.url, key: value.key,
+    car: typeof value.car === 'number' && Number.isSafeInteger(value.car) ? value.car : undefined,
+    vehicles: Array.isArray(vehicles) && vehicles.every((v: unknown): v is Vehicle =>
+      isObject(v) && Number.isSafeInteger(v.id) && typeof v.name === 'string' &&
+      (v.model === null || typeof v.model === 'string')) ? vehicles : undefined
+  };
 }
 export const messageOf = (error: unknown): string => error instanceof Error ? error.message : '请求失败';
 type OptionalNumber = number | null | undefined;
