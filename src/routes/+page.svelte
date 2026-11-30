@@ -6,6 +6,7 @@
   import ShareForm from '$lib/ui/ShareForm.svelte';
   import ThemeSwitch from '$lib/ui/ThemeSwitch.svelte';
   import Icon from '$lib/ui/Icon.svelte';
+  import {clearOverviews,loadOverview,saveOverview} from '$lib/ui/overview-cache.ts';
   import {nav,localDate,dayRange,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
   import type { Vehicle, DataParams } from '$lib/types.ts';
   import '$lib/ui/ui.css';
@@ -92,6 +93,7 @@
       if (!Array.isArray(found)) throw Error('服务器返回了无效的车辆列表');
       const sameSource=existing?.url===next.url && existing.key===next.key;
       if (!found.length && !sameSource) throw Error('这个实例中没有可访问的车辆');
+      if (existing && !sameSource) clearOverviews(existing.id);
       const previous=sameSource ? profiles.find(p=>p.id===next.id)?.car : undefined;
       const selected=found.find(v=>v.id===previous)?.id ?? found[0]?.id;
       const changed=car!==(selected ?? null);
@@ -112,6 +114,7 @@
   }
   function remove(identifier: string) {
     connectController?.abort();connecting=false;connectionError='';
+    clearOverviews(identifier);
     profiles=profiles.filter(p=>p.id!==identifier);
     if (connection?.id===identifier) {
       queryController?.abort();detailController?.abort();
@@ -140,14 +143,19 @@
   async function refresh() {
     queryController?.abort();data=null;error='';loading=false;loadDetail();
     if (!connection || view==='settings' || !car) return;
+    const profile = connection;
+    const vehicleId = car;
+    if (view==='overview') data=loadOverview(profile.id,vehicleId);
     const abort=queryController=new AbortController();
     loading=true;
     try {
       const params: DataParams={car,page};
       if (view==='stats') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (['drives','charges','stats'].includes(view) && !allDates) Object.assign(params,dayRange(start,end));
-      const result=await request(view,connection,params,abort.signal);
-      if(!abort.signal.aborted) data=result;
+      const result=await request(view,profile,params,abort.signal);
+      if (abort.signal.aborted) return;
+      data=result;
+      if (result.action==='overview') saveOverview(profile.id,vehicleId,result);
     } catch(err) {if(!abort.signal.aborted) error=messageOf(err)}
     finally {if(queryController===abort) loading=false}
   }
@@ -190,7 +198,7 @@
       <div class="tm-heading"><div><h1>{title}</h1>{#if connection}<small>{connection.url}</small>{/if}</div>
       {#if !isSettings && view==='drives'}<button class="tm-btn" on:click={()=>shareOpen=!shareOpen} aria-expanded={shareOpen}><Icon name="share" size={16}/>{shareOpen?'收起分享':'分享行程'}</button>{/if}</div>
       {#if connectionError}<div class="tm-panel" role="alert"><p class="tm-msg error">{connectionError}</p></div>{/if}
-      {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
+      {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{data?.action==='overview' ? '刷新失败，当前显示上次获取的数据。' : ''}{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
       {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
       {:else if !connection || car===null || view==='settings'}
         <Settings {profiles} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
@@ -203,7 +211,7 @@
         {/if}
         <div class="tm-stack">
           {#if view==='drives' && shareOpen}<ShareForm {connection} {car} drive={detail?.action==='drive' ? detail.drive : null}/>{/if}
-          {#if loading}<section class="tm-panel" role="status">正在读取车辆数据…</section>
+          {#if loading && !data}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
             {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电统计' : '记录'}。</p>{/if}
             {#if data.action==='drives' || data.action==='charges'}<Records {data} {detail} {detailBusy} {detailError} {id} {page} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>

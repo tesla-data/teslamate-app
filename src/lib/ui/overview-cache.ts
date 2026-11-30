@@ -1,0 +1,42 @@
+import { isObject, type DashboardResult } from './format.ts';
+
+type Overview = Extract<DashboardResult, {action: 'overview'}>;
+
+function cacheKey(profile: string) {
+  return 'tm-overview-v1/' + encodeURIComponent(profile);
+}
+
+function readCache(profile: string): Record<string, unknown> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(cacheKey(profile)) ?? '{}');
+    return isObject(stored) ? stored : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadOverview(profile: string, car: number): Overview | null {
+  const data = readCache(profile)[car];
+  if (!isObject(data) || data.action !== 'overview') return null;
+  if (data.state != null && typeof data.state !== 'string') return null;
+  if (['soc', 'range', 'temperature', 'time', 'odometer'].some(field =>
+    data[field] != null && !Number.isFinite(data[field])
+  )) return null;
+  return {...data, action: 'overview'};
+}
+
+export function saveOverview(profile: string, car: number, data: Overview) {
+  try {
+    localStorage.setItem(cacheKey(profile), JSON.stringify({...readCache(profile), [car]: data}));
+  } catch {
+    // The live response is still usable if browser storage is unavailable.
+  }
+}
+
+export function clearOverviews(profile: string) {
+  try {
+    localStorage.removeItem(cacheKey(profile));
+  } catch {
+    // The browser may have disabled storage.
+  }
+}
