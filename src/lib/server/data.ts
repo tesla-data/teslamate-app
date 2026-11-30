@@ -2,7 +2,7 @@ import { DataError, runQueries } from './grafana.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataAction, DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
-  batterySessions, between, chargePoints, chargeRows, chargeTotals, driveRows,
+  batteryRange, batterySessions, between, chargePoints, chargeRows, chargeTotals, driveRows,
   millis, overview, positions
 } from './queries.ts';
 
@@ -64,7 +64,7 @@ export async function queryData(action: DataAction, raw: DataParams, source: Gra
     return { charge: requireRecord(charge[0], '充电记录'), points };
   }
   if (action === 'battery') {
-    const { battery, latest } = await query({ battery: batterySessions(car), latest: overview(car) });
+    const { battery, latest } = await query({ battery: batterySessions(car), latest: batteryRange(car) });
     const { current = null, reference = null, samples = 0, lastSample = null } = battery[0] ?? {};
     const health = current != null && reference != null && reference > 0 ? current / reference * 100 : null;
     const trend = battery.flatMap(({ time, capacity, odometer }) =>

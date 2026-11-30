@@ -102,16 +102,21 @@ export function batterySessions(car: number) {
     FROM cars car LEFT JOIN charging_processes cp ON cp.car_id = car.id
       AND cp.duration_min > 10 AND cp.end_battery_level <= 95 AND cp.charge_energy_added > 0
     WHERE car.id = ${car} GROUP BY car.efficiency
-  ), sessions AS (
-    SELECT cp.id, cp.end_date, p.odometer,
-      last_charge.rated_battery_range_km * e.factor / last_charge.usable_battery_level AS capacity,
-      row_number() over (order by cp.end_date DESC, cp.id DESC) AS recency
+  ), eligible AS (
+    SELECT cp.id, cp.end_date, cp.position_id, e.factor
     FROM charging_processes cp CROSS JOIN efficiency e
-    LEFT JOIN positions p ON p.id = cp.position_id
-    JOIN LATERAL (SELECT rated_battery_range_km, usable_battery_level
-      FROM charges WHERE charging_process_id = cp.id AND usable_battery_level > 0 AND rated_battery_range_km > 0
-      ORDER BY date DESC LIMIT 1) last_charge ON true
     WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL AND cp.charge_energy_added >= e.factor AND e.factor > 0
+  ), readings AS (
+    SELECT c.charging_process_id, c.rated_battery_range_km, c.usable_battery_level,
+      row_number() over (partition by c.charging_process_id order by c.date DESC, c.id DESC) AS sample_rank
+    FROM eligible JOIN charges c ON c.charging_process_id = eligible.id
+    WHERE c.usable_battery_level > 0 AND c.rated_battery_range_km > 0
+  ), sessions AS (
+    SELECT e.end_date, p.odometer,
+      r.rated_battery_range_km * e.factor / r.usable_battery_level AS capacity,
+      row_number() over (order by e.end_date DESC, e.id DESC) AS recency
+    FROM eligible e JOIN readings r ON r.charging_process_id = e.id AND r.sample_rank = 1
+    LEFT JOIN positions p ON p.id = e.position_id
   ), summary AS (
     SELECT avg(capacity) FILTER (WHERE recency <= 10) AS current,
       max(capacity) AS reference, count(capacity) FILTER (WHERE recency <= 10) AS samples,
@@ -122,7 +127,7 @@ export function batterySessions(car: number) {
   ) SELECT summary.*, trend.* FROM summary LEFT JOIN trend ON true ORDER BY time`;
 }
 
-export function overview(car: number) {
+function latestReadings(car: number) {
   // TeslaMate indexes (car_id, date) for complete polled positions only.
   return `WITH latest_position AS (
     SELECT odometer, date, coalesce(usable_battery_level,battery_level) AS soc,
@@ -140,10 +145,20 @@ export function overview(car: number) {
       ORDER BY c.date DESC LIMIT 1
     ) sample
     WHERE cp.end_date IS NULL OR cp.end_date >= coalesce((SELECT date FROM latest_position), '-infinity'::timestamp)
-  ) SELECT (SELECT state FROM states WHERE car_id = ${car} ORDER BY start_date DESC LIMIT 1) AS state,
-    (SELECT odometer FROM latest_position) AS odometer, reading.* FROM (SELECT 1) seed LEFT JOIN (
-      SELECT ${millis('date')} AS time, soc, range, temperature FROM (
-        SELECT date,soc,range,temperature FROM latest_position UNION ALL SELECT * FROM latest_charge
-      ) observations ORDER BY date DESC LIMIT 1
-    ) reading ON true`;
+  ), reading AS (
+    SELECT date, soc, range, temperature FROM (
+      SELECT date,soc,range,temperature FROM latest_position UNION ALL SELECT * FROM latest_charge
+    ) observations ORDER BY date DESC LIMIT 1
+  )`;
+}
+
+export function batteryRange(car: number) {
+  return `${latestReadings(car)} SELECT soc, range FROM reading`;
+}
+
+export function overview(car: number) {
+  return `${latestReadings(car)} SELECT
+    (SELECT state FROM states WHERE car_id = ${car} ORDER BY start_date DESC LIMIT 1) AS state,
+    (SELECT odometer FROM latest_position) AS odometer, ${millis('reading.date')} AS time,
+    reading.soc, reading.range, reading.temperature FROM (SELECT 1) seed LEFT JOIN reading ON true`;
 }
