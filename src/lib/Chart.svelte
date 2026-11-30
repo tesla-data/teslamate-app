@@ -7,12 +7,11 @@
   export let xKey: keyof ChartSample & keyof NoInfer<Sample> = 'time';
   export let xUnit = '';
   let active: number | null = null;
-  let selected = '', windowStart=0,windowEnd=1;
+  let selected = '';
   $: metric = series.find(s=>s.key === selected) || series[0];
-  $: all = xKey==='time' ? timeline(points || [], compress) :
+  $: rows = xKey==='time' ? timeline(points || [], compress) :
     (points || []).filter(p=>valid(p[xKey])).map(p=>({...p,x:Number(p[xKey]),gap:false,gapDuration:0})).sort((a,b)=>a.x-b.x);
-  $: {all;reset();}
-  $: rows = all.slice(Math.floor(windowStart*all.length),Math.ceil(windowEnd*all.length));
+  $: {rows;active=null;}
   $: start = rows[0]?.x || 0;
   $: span = (rows.at(-1)?.x ?? start) - start || 1;
   $: values = metric ? rows.filter(r=>valid(r[metric.key])).map(r=>Number(r[metric.key])) : [];
@@ -23,14 +22,6 @@
   $: path = metric && values.length ? linePath(rows,metric.key,x,y) : '';
   const label = (ts: number)=>new Date(Number(ts)).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   $: axisLabel = (row: PlotPoint)=>xKey==='time' ? label(row.time) : Number(row[xKey]).toLocaleString('zh-CN',{maximumFractionDigits:1})+' '+xUnit;
-  function reset(){active=null;windowStart=0;windowEnd=1;}
-  function zoom(){
-    if(rows.length<=3)return;
-    const width=(windowEnd-windowStart)/2;
-    const center=active==null ? (windowStart+windowEnd)/2 : (Math.floor(windowStart*all.length)+active)/all.length;
-    windowStart=Math.max(0,Math.min(1-width,center-width/2));windowEnd=windowStart+width;
-    active=null;
-  }
   function inspect(e: PointerEvent & { currentTarget: SVGSVGElement }) {
     if (!rows.length) return;
     const rect=e.currentTarget.getBoundingClientRect();
@@ -49,7 +40,6 @@
 <div class="telemetry">
   <div class="metrics" aria-label="图表指标">
     {#each series as s}<button type="button" class:chosen={metric===s} aria-pressed={metric===s} on:click={()=>{selected=s.key;active=null}}>{s.label}</button>{/each}
-    {#if all.length>3}<button class="zoom" disabled={rows.length<=3} on:click={zoom}>放大</button>{#if windowEnd-windowStart<1}<button on:click={reset}>全段</button>{/if}{/if}
   </div>
   {#if path}
   <div class="readout">{#if focus}{label(focus.time)} · {valid(focus[metric.key]) ? Number(focus[metric.key]).toLocaleString('zh-CN',{maximumFractionDigits:2}) : '无数据'} {metric.unit || ''}{:else}{low.toLocaleString('zh-CN',{maximumFractionDigits:1})} – {high.toLocaleString('zh-CN',{maximumFractionDigits:1})} {metric.unit || ''}{/if}</div>
