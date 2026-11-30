@@ -225,7 +225,7 @@
       </div>
     </header>
     <div class="tm-content">
-      <div class="tm-heading"><div><h1>{title}</h1>{#if connection}<small>{connection.url}</small>{/if}</div>
+      <div class="tm-heading"><h1>{title}</h1>
       {#if !isSettings && view==='drives'}<button class="tm-btn" on:click={()=>shareOpen=!shareOpen} aria-expanded={shareOpen}><Icon name="share" size={16}/>{shareOpen?'收起分享':'分享行程'}</button>{/if}</div>
       {#if connectionError}<div class="tm-panel" role="alert"><p class="tm-msg error">{connectionError}</p></div>{/if}
       {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{data?.action==='overview' ? '刷新失败，当前显示上次获取的数据。' : ''}{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}

@@ -36,8 +36,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
 .tm-theme,.tm-icon-button {border:1px solid var(--line);color:var(--ink);background:var(--surface);width:36px;height:36px;padding:0;display:inline-grid;place-items:center;border-radius:50%}
 .tm-heading {display:flex;align-items:center;justify-content:space-between;gap:20px;margin:32px 0 24px}
 .tm-heading h1 {margin:0;font-size:clamp(27px,3vw,39px);line-height:1.3;letter-spacing:-.055em}
-.tm-heading small,.tm-label {font-size:12px;color:var(--muted);letter-spacing:.025em}
-.tm-heading small {display:block;margin-top:7px}
+.tm-label {font-size:12px;color:var(--muted);letter-spacing:.025em}
 .tm-panel {padding:clamp(16px,2.2vw,28px);background:var(--surface);border:1px solid var(--line);border-radius:16px;min-width:0}
 .tm-panel h2,.tm-section-title {margin:0 0 16px;font-size:18px;letter-spacing:-.025em}
 .tm-panel + .tm-panel,.tm-block + .tm-block {margin-top:16px}
