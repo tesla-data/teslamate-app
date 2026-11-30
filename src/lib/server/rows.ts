@@ -30,7 +30,9 @@ function projection<S extends Record<string, Decoder>>(schema: S) {
 
 const overview = projection({
   state: nullableText, soc: nullableNumber, range: nullableNumber,
-  time: nullableNumber, temperature: nullableNumber, odometer: nullableNumber
+  time: nullableNumber, temperature: nullableNumber, odometer: nullableNumber,
+  climateSetting: nullableNumber, insideTemperature: nullableNumber,
+  trim: nullableText, version: nullableText, vin: nullableText
 });
 const drive = projection({
   id: number, start: number, end: number, from: nullableText, to: nullableText,

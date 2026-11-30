@@ -55,11 +55,16 @@ test('each live query discovers the current Grafana datasource', async () => {
 
 test('overview includes decoded state intervals from the last 24 hours', async () => {
   const {source, requests} = fixture({
-    overview: [{state:'online', soc:72}],
+    overview: [{state:'online', soc:72, climateSetting:'21.5', insideTemperature:'24', temperature:8,
+      odometer:'23000.5', trim:'LR', version:'2026.8.1', vin:'5YJ3E1EA0KF123456'}],
     stateHistory: [{state:'charging', start:'1', end:'2'}]
   });
   const overview = await queryData('overview', {car:7}, source);
   assert.equal(overview.soc, 72);
+  assert.deepEqual(
+    [overview.climateSetting, overview.insideTemperature, overview.temperature, overview.odometer, overview.trim, overview.version, overview.vin],
+    [21.5, 24, 8, 23000.5, 'LR', '2026.8.1', '5YJ3E1EA0KF123456']
+  );
   assert.ok(overview.stateHistory);
   assert.equal(overview.stateHistory.to - overview.stateHistory.from, 86400000);
   assert.deepEqual(overview.stateHistory.intervals, [{state:'charging',start:1,end:2}]);

@@ -19,8 +19,10 @@ function readCache(profile: string): Record<string, unknown> {
 export function loadOverview(profile: string, car: number): Overview | null {
   const data = readCache(profile)[car];
   if (!isObject(data) || data.action !== 'overview') return null;
-  if (data.state != null && typeof data.state !== 'string') return null;
-  if (['soc', 'range', 'temperature', 'time', 'odometer'].some(field =>
+  if (['state', 'trim', 'version', 'vin'].some(field =>
+    data[field] != null && typeof data[field] !== 'string'
+  )) return null;
+  if (['soc', 'range', 'temperature', 'time', 'odometer', 'climateSetting', 'insideTemperature'].some(field =>
     data[field] != null && !Number.isFinite(data[field])
   )) return null;
   return {...data, action: 'overview', stateHistory: readHistory(data.stateHistory)};

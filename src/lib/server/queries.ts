@@ -130,7 +130,7 @@ export function batterySessions(car: number) {
 function latestReadings(car: number) {
   // TeslaMate indexes (car_id, date) for complete polled positions only.
   return `WITH latest_position AS (
-    SELECT odometer, date, coalesce(usable_battery_level,battery_level) AS soc,
+    SELECT odometer, inside_temp, driver_temp_setting, date, coalesce(usable_battery_level,battery_level) AS soc,
       rated_battery_range_km AS range, outside_temp AS temperature FROM positions
     WHERE car_id = ${car} AND ideal_battery_range_km IS NOT NULL
     ORDER BY date DESC LIMIT 1
@@ -159,8 +159,14 @@ export function batteryRange(car: number) {
 export function overview(car: number) {
   return `${latestReadings(car)} SELECT
     (SELECT state FROM states WHERE car_id = ${car} ORDER BY start_date DESC LIMIT 1) AS state,
+    (SELECT version FROM updates WHERE car_id = ${car} AND end_date IS NOT NULL AND version IS NOT NULL
+      ORDER BY start_date DESC, id DESC LIMIT 1) AS version,
+    car.vin, car.trim_badging AS trim,
     (SELECT odometer FROM latest_position) AS odometer, ${millis('reading.date')} AS time,
-    reading.soc, reading.range, reading.temperature FROM (SELECT 1) seed LEFT JOIN reading ON true`;
+    (SELECT driver_temp_setting FROM latest_position) AS "climateSetting",
+    (SELECT inside_temp FROM latest_position) AS "insideTemperature",
+    reading.soc, reading.range, reading.temperature
+    FROM cars car LEFT JOIN reading ON true WHERE car.id = ${car}`;
 }
 
 export function stateHistory(car: number, from: number, to: number) {

@@ -8,6 +8,8 @@
   export let onRemove: (id: string) => void;
   export let onSelect: (profile: Profile) => void;
   export let busy = false;
+  export let showFullVin = false;
+  export let setShowFullVin: (value: boolean) => void;
   let editing = '', url = '', key = '', show = false;
   function edit(p: Profile) {editing=p.id;url=p.url;key=p.key;show=false}
   function clear() {editing='';url='';key='';show=false}
@@ -31,6 +33,10 @@
 <section class="tm-panel tm-section-head appearance">
   <h2>主题</h2>
   <ThemeSwitch/>
+</section>
+<section class="tm-panel">
+  <h2>车辆信息</h2>
+  <label><input type="checkbox" checked={showFullVin} on:change={event=>setShowFullVin(event.currentTarget.checked)}/> 显示完整车辆序列号</label>
 </section>
 
 <style>

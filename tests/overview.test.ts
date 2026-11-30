@@ -10,7 +10,7 @@ test('the latest-position lookup uses the complete-sample index for active and h
     db.exec(`
       CREATE TABLE positions (car_id INTEGER, date TEXT, ideal_battery_range_km REAL,
         usable_battery_level INTEGER, battery_level INTEGER, odometer REAL,
-        rated_battery_range_km REAL, outside_temp REAL);
+        rated_battery_range_km REAL, outside_temp REAL, inside_temp REAL, driver_temp_setting REAL);
       CREATE INDEX positions_complete ON positions(car_id, date)
         WHERE ideal_battery_range_km IS NOT NULL;
       INSERT INTO positions (car_id, date, ideal_battery_range_km, battery_level) VALUES

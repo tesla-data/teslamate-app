@@ -11,6 +11,8 @@
   import '$lib/ui/ui.css';
 
   const profileKey='tm-connections-v1', currentKey='tm-active-connection';
+  const showFullVinKey='tm-show-full-vin';
+  let showFullVin=false;
   let profiles: Profile[] = [], connection: Profile | null = null;
   let vehicles: Vehicle[] = [], car: number | null = null;
   let view: ViewAction | 'settings' = 'overview', id: number | null = null, page=1;
@@ -28,6 +30,10 @@
     localStorage.setItem(profileKey,JSON.stringify(profiles));
     if (connection) localStorage.setItem(currentKey,connection.id);
     else localStorage.removeItem(currentKey);
+  }
+  function setShowFullVin(value: boolean) {
+    showFullVin=value;
+    localStorage.setItem(showFullVinKey,String(value));
   }
   function restore() {
     try {
@@ -159,6 +165,7 @@
     finally {if(queryController===abort) loading=false}
   }
   onMount(()=>{
+    showFullVin=localStorage.getItem(showFullVinKey)==='true';
     restore();
     const saved=profiles.find(p=>p.id===localStorage.getItem(currentKey)) || profiles[0];
     if (saved?.vehicles?.length) {
@@ -199,7 +206,7 @@
       {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{data?.action==='overview' ? '刷新失败，当前显示上次获取的数据。' : ''}{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
       {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
       {:else if !connection || car===null || view==='settings'}
-        <Settings {profiles} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
+        <Settings {profiles} {showFullVin} {setShowFullVin} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
       {:else}
         {#if ['drives','charges','stats'].includes(view)}
           <form class="tm-filters" on:submit|preventDefault={applyFilter}>
@@ -213,7 +220,7 @@
           {:else if data}
             {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电统计' : '记录'}。</p>{/if}
             {#if data.action==='drives' || data.action==='charges'}<Records {data} {detail} {detailBusy} {detailError} {id} {page} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
-            {:else}<Dashboard {data} {vehicle}/>{/if}
+            {:else}<Dashboard {data} {vehicle} {showFullVin}/>{/if}
           {/if}
         </div>
       {/if}

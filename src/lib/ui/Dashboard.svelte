@@ -8,8 +8,36 @@
   import {estimatedFullRange} from '$lib/range.ts';
   export let data: DashboardResult;
   export let vehicle: Vehicle | undefined;
+  export let showFullVin = false;
   let mileage = false;
+  let copyFeedback: {vin: string; message: string} | undefined;
+  $: model = vehicle?.model && /^[3SXY]$/i.test(vehicle.model) ? 'Model ' + vehicle.model.toUpperCase() : vehicle?.model;
   const states: Record<string,string> = {online:'在线',asleep:'休眠',offline:'离线',charging:'充电中',driving:'行驶中',suspended:'暂停记录',updating:'更新中'};
+
+  async function copyVin(vin: string, button: HTMLButtonElement) {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(vin);
+      copied = true;
+    } catch {
+      // Clipboard API may be unavailable over HTTP on the local network.
+      const input = document.createElement('textarea');
+      input.value = vin;
+      input.readOnly = true;
+      input.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+      document.body.append(input);
+      try {
+        input.select();
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        input.remove();
+        button.focus({preventScroll:true});
+      }
+    }
+    copyFeedback = {vin, message: copied ? '已复制序列号' : '无法复制序列号'};
+  }
 </script>
 {#if data.action === 'overview'}
   {@const percentage = Math.min(100, Math.max(0, data.soc ?? 0))}
@@ -28,7 +56,34 @@
       <h2>{vehicle?.name || 'Tesla'}</h2>
       {#if data.stateHistory}<StateHistory history={data.stateHistory} labels={states}/>{/if}
     </section>
-    <Metrics items={[['总里程',fmt(data.odometer),'km'],['外部温度',fmt(data.temperature),'°C']]}/>
+    <div class="tm-columns">
+      <section class="tm-panel">
+        <h2>车辆信息</h2>
+        <dl class="overview-facts">
+          <dt>车型</dt><dd>{[model,data.trim].filter(Boolean).join(' ') || '—'}</dd>
+          <dt>总里程</dt><dd>{data.odometer == null ? '—' : fmt(data.odometer) + ' km'}</dd>
+          <dt>系统版本号</dt><dd>{data.version || '—'}</dd>
+          <dt>序列号</dt>
+          <dd>
+            {#if data.vin}
+              {@const vin = data.vin}
+              <button type="button" class="tm-link vin-copy" title="复制完整车辆序列号" aria-label="复制完整车辆序列号" on:click={event=>copyVin(vin,event.currentTarget)}>
+                {showFullVin ? vin : vin.slice(0,-6) + '******'}
+              </button>
+              <span class="vin-feedback" role="status">{copyFeedback?.vin===vin ? copyFeedback.message : ''}</span>
+            {:else}—{/if}
+          </dd>
+        </dl>
+      </section>
+      <section class="tm-panel">
+        <h2>温度</h2>
+        <dl class="overview-facts">
+          <dt>空调</dt><dd>{data.climateSetting == null ? '—' : fmt(data.climateSetting) + ' °C'}</dd>
+          <dt>车内</dt><dd>{data.insideTemperature == null ? '—' : fmt(data.insideTemperature) + ' °C'}</dd>
+          <dt>车外</dt><dd>{data.temperature == null ? '—' : fmt(data.temperature) + ' °C'}</dd>
+        </dl>
+      </section>
+    </div>
     <section><h2 class="tm-section-title">车辆记录</h2><div class="tm-grid">
       {#each nav.slice(1) as n}<a class="tm-tile" href={'#'+n[0]}><Icon name={n[2]}/>{n[1]}<Icon name="arrow" size={16}/></a>{/each}
     </div></section>
@@ -58,4 +113,12 @@
 {:else if data.action === 'updates'}
   <section class="tm-panel"><h2>车辆软件版本</h2>{#if data.updates?.length}<div class="tm-scroll"><table class="tm-rows"><thead><tr><th>版本</th><th>更新时间</th><th>耗时</th></tr></thead><tbody>{#each data.updates as u}<tr><td><strong>{u.version}</strong></td><td>{updatedAt(u.time)}</td><td>{minutes(u.duration)}</td></tr>{/each}</tbody></table></div>{:else}<div class="tm-empty">暂无软件更新记录</div>{/if}</section>
 {/if}
+
+<style>
+  .overview-facts {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;margin:0}
+  .overview-facts dt {color:var(--muted)}
+  .overview-facts dd {margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  .vin-copy {padding:0;text-align:inherit;overflow-wrap:anywhere}
+  .vin-feedback:not(:empty) {display:block;color:var(--muted);font-size:.8125rem}
+</style>
 

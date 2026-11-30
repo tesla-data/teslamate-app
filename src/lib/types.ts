@@ -88,6 +88,11 @@ export interface OverviewData {
   temperature?: number | null;
   time?: number | null;
   odometer?: number | null;
+  climateSetting?: number | null;
+  insideTemperature?: number | null;
+  trim?: string | null;
+  version?: string | null;
+  vin?: string | null;
 }
 export interface BatteryPoint extends ChartPoint { capacity: number; odometer: number | null }
 export interface BatteryData {
