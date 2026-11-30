@@ -162,3 +162,22 @@ export function overview(car: number) {
     (SELECT odometer FROM latest_position) AS odometer, ${millis('reading.date')} AS time,
     reading.soc, reading.range, reading.temperature FROM (SELECT 1) seed LEFT JOIN reading ON true`;
 }
+
+export function stateHistory(car: number, from: number, to: number) {
+  const sources = [
+    ['states', 'state::text'], ['drives', "'driving'"],
+    ['charging_processes', "'charging'"], ['updates', "'updating'"]
+  ];
+  // Fetch starts in the window and the last start before it in each source.
+  const rows = sources.map(([table, state]) => `
+    SELECT ${state} AS state, start_date, end_date FROM ${table}
+      WHERE car_id = ${car} AND ${between('start_date', from, to)}
+    UNION ALL
+    (SELECT ${state} AS state, start_date, end_date FROM ${table}
+      WHERE car_id = ${car} AND start_date < ${dateAt(from)}
+      ORDER BY start_date DESC LIMIT 1)`).join(' UNION ALL ');
+  return `SELECT state, ${millis(`greatest(start_date, ${dateAt(from)})`)} AS start,
+    ${millis(`least(coalesce(end_date, ${dateAt(to)}), ${dateAt(to)})`)} AS "end"
+    FROM (${rows}) history
+    WHERE (end_date IS NULL OR end_date > greatest(start_date, ${dateAt(from)}))`;
+}

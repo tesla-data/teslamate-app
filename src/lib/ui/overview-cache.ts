@@ -1,4 +1,5 @@
 import { isObject, type DashboardResult } from './format.ts';
+import type { VehicleStateHistory, VehicleStateInterval } from '../types.ts';
 
 type Overview = Extract<DashboardResult, {action: 'overview'}>;
 
@@ -22,7 +23,16 @@ export function loadOverview(profile: string, car: number): Overview | null {
   if (['soc', 'range', 'temperature', 'time', 'odometer'].some(field =>
     data[field] != null && !Number.isFinite(data[field])
   )) return null;
-  return {...data, action: 'overview'};
+  return {...data, action: 'overview', stateHistory: readHistory(data.stateHistory)};
+}
+
+function readHistory(value: unknown): VehicleStateHistory | undefined {
+  if (!isObject(value)) return;
+  const {from, to, intervals} = value;
+  if (typeof from !== 'number' || typeof to !== 'number' || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) return;
+  if (!Array.isArray(intervals) || !intervals.every((item: unknown): item is VehicleStateInterval =>
+    isObject(item) && typeof item.state === 'string' && Number.isFinite(item.start) && Number.isFinite(item.end))) return;
+  return {from, to, intervals};
 }
 
 export function saveOverview(profile: string, car: number, data: Overview) {

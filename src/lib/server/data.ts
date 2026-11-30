@@ -4,7 +4,7 @@ import { projections, type RowMap } from './rows.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
   batteryRange, batterySessions, between, chargePoints, chargeRows, chargeTotals, driveRows,
-  millis, overview, positions
+  millis, overview, positions, stateHistory
 } from './queries.ts';
 
 const DAY = 86400000;
@@ -54,8 +54,12 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
   }
   const car = integer(raw.car, 'car', 1, 2147483647);
   if (action === 'overview') {
-    const { overview: [snapshot] } = await query({ overview: overview(car) });
-    return snapshot ?? {};
+    const to = Date.now();
+    const from = to - DAY;
+    const { overview: [snapshot], stateHistory: intervals } = await query({
+      overview: overview(car), stateHistory: stateHistory(car, from, to)
+    });
+    return { ...snapshot, stateHistory: {from, to, intervals} };
   }
   if (action === 'drive' || action === 'charge') {
     const id = integer(raw.id, 'id', 1, 2147483647);

@@ -2,6 +2,7 @@
   import Chart from '$lib/Chart.svelte';
   import Icon from './Icon.svelte';
   import Metrics from './Metrics.svelte';
+  import StateHistory from './StateHistory.svelte';
   import {fmt,updatedAt,minutes,nav,type DashboardResult} from './format.ts';
   import type { Vehicle } from '$lib/types.ts';
   import {estimatedFullRange} from '$lib/range.ts';
@@ -14,13 +15,18 @@
   {@const percentage = Math.min(100, Math.max(0, data.soc ?? 0))}
   {@const fullRange = estimatedFullRange(data)}
   <div class="tm-stack">
-    <section class="tm-hero"><small>当前车辆 · {states[data.state ?? ''] || data.state || '状态未知'}</small><h2>{vehicle?.name || 'Tesla'}</h2>
+    <section class="tm-hero">
+      <div class="tm-hero-meta">
+        <small>当前车辆 · {states[data.state ?? ''] || data.state || '状态未知'}</small>
+        {#if data.time != null}<small>自 {updatedAt(data.time)}</small>{/if}
+      </div>
       <div class="tm-charge-summary">
+        <span class="tm-battery-icon" aria-hidden="true"><span style:width={percentage+'%'}></span></span>
         <strong>{data.soc == null ? '电量 —' : fmt(data.soc) + '% 电量'}</strong>
         <span title="当前表显里程 / 推算满电里程">{data.range == null ? '—' : fmt(data.range) + 'KM'}/{fullRange == null ? '—' : fmt(fullRange) + 'KM'}</span>
       </div>
-      <div class="tm-battery"><b style:width={percentage+'%'}></b></div>
-      {#if data.time != null}<small>记录于 {updatedAt(data.time)}</small>{/if}
+      <h2>{vehicle?.name || 'Tesla'}</h2>
+      {#if data.stateHistory}<StateHistory history={data.stateHistory} labels={states}/>{/if}
     </section>
     <Metrics items={[['总里程',fmt(data.odometer),'km'],['外部温度',fmt(data.temperature),'°C']]}/>
     <section><h2 class="tm-section-title">车辆记录</h2><div class="tm-grid">

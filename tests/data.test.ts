@@ -45,12 +45,26 @@ test('each live query discovers the current Grafana datasource', async () => {
   const source: GrafanaSource = {url:'https://overview.example',key:'a',async fetch(url) {
     paths.push(new URL(url).pathname);
     if (url.endsWith('/api/datasources')) return Response.json([{type:'postgres',name:'TeslaMate',uid:'custom'}]);
-    return Response.json({results:{vehicles:{frames:[]},overview:{frames:[]}}});
+    return Response.json({results:{vehicles:{frames:[]},overview:{frames:[]},stateHistory:{frames:[]}}});
   }};
   await queryData('vehicles',{},source);
   await queryData('overview',{car:1},source);
   await queryData('overview',{car:1},{...source,key:'b'});
   assert.deepEqual(paths,['/api/datasources','/api/ds/query','/api/datasources','/api/ds/query','/api/datasources','/api/ds/query']);
+});
+
+test('overview includes decoded state intervals from the last 24 hours', async () => {
+  const {source, requests} = fixture({
+    overview: [{state:'online', soc:72}],
+    stateHistory: [{state:'charging', start:'1', end:'2'}]
+  });
+  const overview = await queryData('overview', {car:7}, source);
+  assert.equal(overview.soc, 72);
+  assert.ok(overview.stateHistory);
+  assert.equal(overview.stateHistory.to - overview.stateHistory.from, 86400000);
+  assert.deepEqual(overview.stateHistory.intervals, [{state:'charging',start:1,end:2}]);
+  assert.deepEqual(requests.map(q=>q.refId), ['overview','stateHistory']);
+  assert.match(requests[1].rawSql, /start_date >= .* AND start_date < /);
 });
 
 test('overview identifies the Grafana request that timed out', async () => {

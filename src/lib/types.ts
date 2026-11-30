@@ -77,7 +77,11 @@ export type TripSnapshot =
   | { kind: 'day' | 'range'; from: number; to: number; positions: Point[]; drives: Drive[]; charges: Charge[]; chargePoints: ChargePoint[] }
   | { kind: 'map'; from: number; to: number; positions: Pick<Point, 'time' | 'lat' | 'lon' | 'driveId'>[] };
 
+export interface VehicleStateInterval { state: string; start: number; end: number }
+export interface VehicleStateHistory { from: number; to: number; intervals: VehicleStateInterval[] }
+
 export interface OverviewData {
+  stateHistory?: VehicleStateHistory;
   state?: string | null;
   soc?: number | null;
   range?: number | null;
