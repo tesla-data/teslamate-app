@@ -205,7 +205,7 @@
           {#if view==='drives' && shareOpen}<ShareForm {connection} {car} drive={detail?.action==='drive' ? detail.drive : null}/>{/if}
           {#if loading}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
-            {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的记录。</p>{/if}
+            {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电统计' : '记录'}。</p>{/if}
             {#if data.action==='drives' || data.action==='charges'}<Records {data} {detail} {detailBusy} {detailError} {id} {page} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
             {:else}<Dashboard {data} {vehicle}/>{/if}
           {/if}

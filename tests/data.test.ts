@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { queryData } from '../src/lib/server/data.ts';
+import { queryData, type QueryAction } from '../src/lib/server/data.ts';
 import { DataError, grafanaBaseUrl } from '../src/lib/server/grafana.ts';
-import type { GrafanaSource, DataAction, DataParams } from '../src/lib/types.ts';
+import type { GrafanaSource, DataParams } from '../src/lib/types.ts';
 
 test('Grafana base URLs support public, private, Docker and proxy networks', () => {
   for (const base of ['https://example.org/grafana', 'http://grafana:3000', 'http://192.168.1.2', 'https://198.18.0.101', 'http://[::1]:3000']) {
@@ -40,7 +40,7 @@ function fixture(tables: Record<string, Record<string, unknown>[]> = {}) {
   return { source, requests };
 }
 
-test('opening overview after connecting reuses datasource discovery for the same credentials', async () => {
+test('each live query discovers the current Grafana datasource', async () => {
   const paths: string[] = [];
   const source: GrafanaSource = {url:'https://overview.example',key:'a',async fetch(url) {
     paths.push(new URL(url).pathname);
@@ -50,7 +50,7 @@ test('opening overview after connecting reuses datasource discovery for the same
   await queryData('vehicles',{},source);
   await queryData('overview',{car:1},source);
   await queryData('overview',{car:1},{...source,key:'b'});
-  assert.deepEqual(paths,['/api/datasources','/api/ds/query','/api/ds/query','/api/datasources','/api/ds/query']);
+  assert.deepEqual(paths,['/api/datasources','/api/ds/query','/api/datasources','/api/ds/query','/api/datasources','/api/ds/query']);
 });
 
 test('overview identifies the Grafana request that timed out', async () => {
@@ -78,10 +78,11 @@ test('charges aggregate the entire selection even on a later page', async () => 
     charges: Array.from({ length: 51 }, (_, id) => ({id, start: 1000, end: 2000, mode: 'unknown'})),
     totals: [{mode: 'ac', energy: '35.5'}, {mode: 'dc', energy: '15'}, {mode: 'unknown', energy: '3'}]
   });
-  const data = await queryData('charges', {car: 1, page: 2}, source);
+  const data = await queryData('chargeList', {car: 1, page: 2}, source);
+  const {totals} = await queryData('chargeStats', {car: 1}, source);
   assert.equal(data.charges.length, 50);
   assert.equal(data.hasMore, true);
-  assert.deepEqual(data.totals, {total: 53.5, ac: 35.5, dc: 15, unknown: 3});
+  assert.deepEqual(totals, {total: 53.5, ac: 35.5, dc: 15, unknown: 3});
   assert.match(requests[0].rawSql, /LIMIT 51 OFFSET 50/);
   assert.doesNotMatch(requests[1].rawSql, /OFFSET/);
 });
@@ -103,7 +104,7 @@ test('battery reports the available sample count and leaves unavailable readings
 });
 
 test('invalid numeric parameters are rejected before any Grafana request', async () => {
-  const invalid: [DataAction, DataParams][] = [['drive', {car: 2,id: NaN}], ['drives', {car: 2, page: -1}],
+  const invalid: [QueryAction, DataParams][] = [['drive', {car: 2,id: NaN}], ['drives', {car: 2, page: -1}],
     ['trip', {car: 1, from: 100, to: 60}]];
   for (const [action, params] of invalid) {
     const {source, requests} = fixture();

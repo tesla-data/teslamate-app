@@ -1,5 +1,4 @@
 import { DataError } from './errors.ts';
-import { digest } from './digest.ts';
 import type { GrafanaSource } from '../types.ts';
 export type { GrafanaSource };
 export { DataError };
@@ -16,7 +15,6 @@ export function grafanaBaseUrl(input: string): string {
 const MAX_BYTES = 12 * 1024 * 1024;
 interface Datasource { type: string; uid: string }
 export type GrafanaRow = Record<string, unknown>;
-const datasources = new Map<string, { datasource: Datasource; expires: number }>();
 
 async function readJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
@@ -114,36 +112,22 @@ export async function runQueries(queries: Record<string, string>, { url, key, fe
       throw new DataError(502, '应用服务端无法读取 Grafana ' + path + '，请检查服务端网络和 HTTPS 连接');
     }
   }
-  const scope = await digest([base,key]);
-  const cached = datasources.get(scope);
   let datasource: Datasource;
-  if (cached && cached.expires > Date.now()) {
-    datasource = cached.datasource;
-  } else {
-    try {
-      const sources = list(await request('/api/datasources')).map(object);
-      const postgres = sources.filter(s => s.type === 'postgres' || s.type === 'grafana-postgresql-datasource');
-      const selected = postgres.find(s => s.uid === 'TeslaMate' || (typeof s.name === 'string' && s.name.toLowerCase() === 'teslamate'))
-        ?? (postgres.length === 1 ? postgres[0] : undefined);
-      if (!selected || typeof selected.uid !== 'string' || !selected.uid) throw new DataError(502, '找不到 TeslaMate PostgreSQL 数据源');
-      datasource = { type:fieldName(selected.type), uid:selected.uid };
-    } catch (error) {
-      if (!(error instanceof DataError) || error.status !== 403) throw error;
-      // A token with query permission may lack enumeration permission.
-      datasource = { type:'grafana-postgresql-datasource', uid:'TeslaMate' };
-    }
-    const oldest = datasources.keys().next();
-    if (!cached && datasources.size >= 256 && !oldest.done) datasources.delete(oldest.value);
-    datasources.set(scope, {datasource, expires:Date.now() + 300000});
-  }
   try {
-    const payload = await request('/api/ds/query', {
-      queries: Object.entries(queries).map(([refId, rawSql]) => ({ refId, datasource, rawSql, format: 'table' }))
-    });
-    const results = object(object(payload).results);
-    return Object.fromEntries(Object.keys(queries).map(name => [name, rows(results[name],name)]));
+    const sources = list(await request('/api/datasources')).map(object);
+    const postgres = sources.filter(s => s.type === 'postgres' || s.type === 'grafana-postgresql-datasource');
+    const selected = postgres.find(s => s.uid === 'TeslaMate' || (typeof s.name === 'string' && s.name.toLowerCase() === 'teslamate'))
+      ?? (postgres.length === 1 ? postgres[0] : undefined);
+    if (!selected || typeof selected.uid !== 'string' || !selected.uid) throw new DataError(502, '找不到 TeslaMate PostgreSQL 数据源');
+    datasource = { type:fieldName(selected.type), uid:selected.uid };
   } catch (error) {
-    if (!(error instanceof DataError) || error.status !== 504) datasources.delete(scope);
-    throw error;
+    if (!(error instanceof DataError) || error.status !== 403) throw error;
+    // A token with query permission may lack enumeration permission.
+    datasource = { type:'grafana-postgresql-datasource', uid:'TeslaMate' };
   }
+  const payload = await request('/api/ds/query', {
+    queries: Object.entries(queries).map(([refId, rawSql]) => ({ refId, datasource, rawSql, format: 'table' }))
+  });
+  const results = object(object(payload).results);
+  return Object.fromEntries(Object.keys(queries).map(name => [name, rows(results[name],name)]));
 }

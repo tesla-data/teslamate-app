@@ -3,7 +3,7 @@ import { digest } from './digest.ts';
 
 import type { Cached, DataAction, DataMap, DataParams, GrafanaSource, TripSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
-import type { queryData } from './data.ts';
+import type { QueryMap, queryData } from './data.ts';
 
 export interface ServiceContext {
   store: Store;
@@ -14,11 +14,13 @@ export interface ServiceContext {
 type Body = Record<string, unknown>;
 type ShareRecord = { owner: string; data: TripSnapshot };
 type CacheEntry<T> = { value: T; savedAt: number; expires: number };
-type CacheAction = Exclude<DataAction, 'trip'>;
-type ServiceResult = Cached<DataMap[CacheAction]> | {path:string} | {ok:true};
+type PublicAction = Exclude<DataAction, 'trip'>;
+type ServiceResult = Cached<DataMap[PublicAction]> | {path:string} | {ok:true};
 
 const HOUR = 3600000;
-const TTL = {vehicles: 300, overview: 30, drives: 120, drive: 3600, charges: 180, charge: 3600, battery: 1800, stats: 180, updates: 300, positions: 300} satisfies Record<CacheAction, number>;
+const TTL = {chargeStats: 180, battery: 1800, updates: 300} satisfies Partial<Record<keyof QueryMap, number>>;
+type CacheAction = keyof typeof TTL;
+const publicActions = new Set<string>(['vehicles', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery', 'stats', 'updates', 'positions'] satisfies PublicAction[]);
 const inFlight = new Map<string, Promise<unknown>>();
 
 export function fail(status: number, message: string) {
@@ -44,21 +46,21 @@ function paramsFor(body: Body): DataParams {
   return params;
 }
 
-function isCacheAction(action: string): action is CacheAction {
-  return Object.hasOwn(TTL, action);
+function isPublicAction(action: string): action is PublicAction {
+  return publicActions.has(action);
 }
 
-async function cached<A extends CacheAction>(action: A, params: DataParams, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<DataMap[A]>> {
+async function cached<A extends CacheAction>(action: A, params: DataParams, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<QueryMap[A]>> {
   const hash = await digest([connection.url, connection.key, action, params]);
   const key = 'cache/v1/' + hash;
-  const entry = await ctx.store.get<CacheEntry<DataMap[A]>>(key);
+  const entry = await ctx.store.get<CacheEntry<QueryMap[A]>>(key);
   if (entry && entry.expires > Date.now()) return entry.value;
   // workerd binds pending I/O to the request that initiated it.
   const coalesce = typeof Bun !== 'undefined';
   const pending = coalesce ? inFlight.get(key) : undefined;
   // The digest includes the action; concurrent callers of this key have the same response type.
-  if (pending) return pending as Promise<Cached<DataMap[A]>>;
-  const promise = (async (): Promise<Cached<DataMap[A]>> => {
+  if (pending) return pending as Promise<Cached<QueryMap[A]>>;
+  const promise = (async (): Promise<Cached<QueryMap[A]>> => {
     let value;
     try { value = await ctx.query(action, params, connection); }
     catch (e) {
@@ -77,10 +79,10 @@ async function cached<A extends CacheAction>(action: A, params: DataParams, ctx:
 
 export function handleAction(action: 'share', body: Body, ctx: ServiceContext): Promise<{path:string}>;
 export function handleAction(action: 'revoke', body: Body, ctx: ServiceContext): Promise<{ok:true}>;
-export function handleAction<A extends CacheAction>(action: A, body: Body, ctx: ServiceContext): Promise<Cached<DataMap[A]>>;
+export function handleAction<A extends PublicAction>(action: A, body: Body, ctx: ServiceContext): Promise<Cached<DataMap[A]>>;
 export function handleAction(action: string, body: Body, ctx: ServiceContext): Promise<ServiceResult>;
 export async function handleAction(action: string, body: Body, ctx: ServiceContext): Promise<ServiceResult> {
-  if (!isCacheAction(action) && action !== 'share' && action !== 'revoke') throw fail(404,'接口不存在');
+  if (!isPublicAction(action) && action !== 'share' && action !== 'revoke') throw fail(404,'接口不存在');
   if (!body || typeof body.url !== 'string' || typeof body.key !== 'string' || !body.key.trim() || /[\r\n]/.test(body.key))
     throw fail(400, '请填写实例 URL 和 API key');
   const connection = {url: body.url.trim().replace(/\/+$/, ''), key: body.key.trim(), fetch: ctx.fetch};
@@ -94,18 +96,26 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   }
   const params = paramsFor(body);
   if (action === 'stats' && body.timezone != null) {
-    // Normalize aliases before hashing so equivalent zones reuse the cache.
     if (typeof body.timezone !== 'string') throw fail(400,'统计时区无效');
     try { params.timezone = new Intl.DateTimeFormat('en',{timeZone:body.timezone}).resolvedOptions().timeZone; }
     catch { throw fail(400,'统计时区无效'); }
   }
   if (action !== 'vehicles' && !params.car) throw fail(400, '请选择车辆');
-  if (isCacheAction(action)) return cached(action, params, ctx, connection);
+  if (action === 'charges') {
+    const { car, from, to } = params;
+    const [list, stats] = await Promise.all([
+      ctx.query('chargeList', params, connection),
+      cached('chargeStats', {car, from, to}, ctx, connection)
+    ]);
+    return {...list, ...stats};
+  }
+  if (action === 'battery' || action === 'updates') return cached(action, params, ctx, connection);
+  if (action !== 'share') return ctx.query(action, params, connection);
 
   const {kind} = body;
   let data: TripSnapshot;
   if (kind === 'drive' && params.id) {
-    data = { ...await cached('drive', {car: params.car, id: params.id}, ctx, connection), kind };
+    data = { ...await ctx.query('drive', {car: params.car, id: params.id}, connection), kind };
   } else if ((kind === 'day' || kind === 'range') && params.from != null && params.to != null) {
     if (params.to - params.from > 48 * HOUR) {
       const {positions} = await ctx.query('positions', params, connection);

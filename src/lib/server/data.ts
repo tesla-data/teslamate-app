@@ -1,7 +1,7 @@
 import { DataError, runQueries } from './grafana.ts';
 import { estimatedFullRange } from '../range.ts';
 import { projections, type RowMap } from './rows.ts';
-import type { DataAction, DataMap, DataParams, GrafanaSource } from '../types.ts';
+import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
   batteryRange, batterySessions, between, chargePoints, chargeRows, chargeTotals, driveRows,
   millis, overview, positions
@@ -10,6 +10,12 @@ import {
 const DAY = 86400000;
 const PAGE_SIZE = 50;
 const maxTime = 253402300799999;
+
+export type QueryMap = Omit<DataMap, 'charges'> & {
+  chargeList: Omit<DataMap['charges'], 'totals'>;
+  chargeStats: Pick<DataMap['charges'], 'totals'>;
+};
+export type QueryAction = keyof QueryMap;
 
 function integer(value: unknown, name: string, min: number, max: number): number {
   if (!['number', 'string'].includes(typeof value) || !/^\d+$/.test(String(value))) {
@@ -20,7 +26,7 @@ function integer(value: unknown, name: string, min: number, max: number): number
   return n;
 }
 
-function readRange(raw: DataParams, action: DataAction) {
+function readRange(raw: DataParams, action: QueryAction) {
   const now = Date.now();
   const share = ['positions', 'trip'].includes(action);
   const from = integer(raw.from ?? (share ? undefined : action === 'drives' ? now - 30 * DAY : 0), 'from', 0, maxTime);
@@ -34,8 +40,8 @@ function requireRecord<T>(row: T | undefined, label: string): T {
   return row;
 }
 
-export function queryData<A extends DataAction>(action: A, raw: DataParams, source: GrafanaSource): Promise<DataMap[A]>;
-export async function queryData(action: DataAction, raw: DataParams, source: GrafanaSource): Promise<DataMap[DataAction]> {
+export function queryData<A extends QueryAction>(action: A, raw: DataParams, source: GrafanaSource): Promise<QueryMap[A]>;
+export async function queryData(action: QueryAction, raw: DataParams, source: GrafanaSource): Promise<QueryMap[QueryAction]> {
   async function query<K extends keyof RowMap>(namedSql: Record<K, string>): Promise<Pick<RowMap, K>> {
     const result = await runQueries(namedSql, source);
     const names = Object.keys(namedSql) as K[];
@@ -76,20 +82,24 @@ export async function queryData(action: DataAction, raw: DataParams, source: Gra
   }
   const range = readRange(raw, action);
   const interval = between('start_date', range.from, range.to);
-  if (action === 'drives' || action === 'charges') {
+  if (action === 'drives' || action === 'chargeList') {
     const page = integer(raw.page ?? 1, 'page', 1, 10000000);
     const paging = 'LIMIT ' + (PAGE_SIZE + 1) + ' OFFSET ' + (page - 1) * PAGE_SIZE;
     if (action === 'drives') {
       const { drives } = await query({ drives: driveRows(car, interval, paging) });
       return { drives: drives.slice(0, PAGE_SIZE), hasMore: drives.length > PAGE_SIZE, page };
     }
-    const data = await query({ charges: chargeRows(car, interval, paging), totals: chargeTotals(car, interval) });
+    const { charges } = await query({ charges: chargeRows(car, interval, paging) });
+    return { charges: charges.slice(0, PAGE_SIZE), hasMore: charges.length > PAGE_SIZE, page };
+  }
+  if (action === 'chargeStats') {
+    const { totals: rows } = await query({ totals: chargeTotals(car, interval) });
     const totals = { total: 0, ac: 0, dc: 0, unknown: 0 };
-    for (const { mode, energy } of data.totals) {
+    for (const { mode, energy } of rows) {
       totals[mode] += energy;
       totals.total += energy;
     }
-    return { charges: data.charges.slice(0, PAGE_SIZE), hasMore: data.charges.length > PAGE_SIZE, page, totals };
+    return { totals };
   }
   if (action === 'positions' || action === 'trip') {
     if (action === 'positions' || range.to - range.from > 2 * DAY) {
