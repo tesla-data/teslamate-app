@@ -92,18 +92,17 @@ test('exactly two days includes detailed series and one millisecond longer fetch
   assert.doesNotMatch(longer.requests[0].rawSql, /speed|power|temperature|charging_processes/i);
 });
 
-test('charges aggregate the entire selection even on a later page', async () => {
+test('charging history queries completed records by their exact ending time and ID', async () => {
   const {source, requests} = fixture({
-    charges: Array.from({ length: 51 }, (_, id) => ({id, start: 1000, end: 2000, mode: 'unknown'})),
-    totals: [{mode: 'ac', energy: '35.5'}, {mode: 'dc', energy: '15'}, {mode: 'unknown', energy: '3'}]
+    chargeDelta: Array.from({ length: 51 }, (_, id) =>
+      ({id, start: 1000, end: 2000, endMicros: 2000001, mode: 'unknown'})),
   });
-  const data = await queryData('chargeList', {car: 1, page: 2}, source);
-  const {totals} = await queryData('chargeStats', {car: 1}, source);
-  assert.equal(data.charges.length, 50);
-  assert.equal(data.hasMore, true);
-  assert.deepEqual(totals, {total: 53.5, ac: 35.5, dc: 15, unknown: 3});
-  assert.match(requests[0].rawSql, /LIMIT 51 OFFSET 50/);
-  assert.doesNotMatch(requests[1].rawSql, /OFFSET/);
+  const data = await queryData('chargeDelta', {car: 1}, source);
+  assert.equal(data.chargeDelta.length, 51);
+  assert.match(requests[0].rawSql, /car_id = 1 AND end_date IS NOT NULL/);
+  assert.doesNotMatch(requests[0].rawSql, /OFFSET|\(end_date, id\) >/);
+  await queryData('chargeDelta', {car: 1, from: 2000001, id: 51}, source);
+  assert.match(requests[1].rawSql, /\(end_date, id\) > \(timestamp 'epoch' \+ interval '2000001 microseconds', 51\)/);
 });
 
 test('drive and telemetry both select an individual vehicle and drive', async () => {

@@ -10,12 +10,12 @@
   export let detailError: string;
   export let detailBusy: boolean;
   export let id: number | null;
-  export let page: number;
   export let connection: Profile;
   export let car: number;
   export let selectRecord: (id: number | null) => void;
   export let changePage: (page: number) => void;
   export let retryDetail: () => void;
+  $: page = data.page;
   $: driving = data.action === 'drives';
   $: rows = data.action === 'drives' ? data.drives : data.charges;
   const modeKeys = ['ac','dc','unknown'] as const;

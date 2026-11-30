@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { compareBatterySessions, summarizeBattery, type BatteryCursor, type BatterySession } from './battery.ts';
+import { summarizeBattery, type BatterySession } from './battery.ts';
+import { compareSessions, type SessionCursor } from './session-cursor.ts';
 import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
 
@@ -16,12 +17,13 @@ export interface ServiceContext {
 type Body = Record<string, unknown>;
 type ShareRecord = { owner: string; data: TripSnapshot };
 type CacheEntry<T> = { value: T; savedAt: number; expires: number };
-type BatteryCache = {credential: string; sessions: BatterySession[]; cursor?: BatteryCursor; value: DataMap['battery']; savedAt: number};
+type HistoryCache<T> = {credential: string; cursor?: SessionCursor; value: T; savedAt: number};
+type BatteryCache = HistoryCache<DataMap['battery']> & {sessions: BatterySession[]};
 type PublicAction = Exclude<DataAction, 'trip'>;
 type ServiceResult = Cached<DataMap[PublicAction]> | {path:string} | {ok:true};
 
 const HOUR = 3600000;
-const TTL = {chargeStats: 180, updates: 300} satisfies Partial<Record<keyof QueryMap, number>>;
+const TTL = {updates: 300} satisfies Partial<Record<keyof QueryMap, number>>;
 type CacheAction = keyof typeof TTL;
 const publicActions = new Set<string>(['vehicles', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery', 'stats', 'updates', 'positions'] satisfies PublicAction[]);
 const inFlight = new Map<string, Promise<unknown>>();
@@ -104,13 +106,38 @@ async function refreshBattery(car: number, ctx: ServiceContext, connection: Graf
     let cursor = entry?.cursor;
     for (const session of delta.battery) {
       sessions.set(session.id, session);
-      if (cursor == null || compareBatterySessions(session, cursor) > 0) {
+      if (cursor == null || compareSessions(session, cursor) > 0) {
         cursor = {endMicros:session.endMicros, id:session.id};
       }
     }
     const merged = Array.from(sessions.values());
     const value = summarizeBattery(merged, delta.latest[0]);
     await ctx.store.put<BatteryCache>(key, {credential, sessions:merged, cursor, value, savedAt:Date.now()});
+    return value;
+  });
+}
+
+async function refreshCharges(car: number, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<DataMap['charges']>> {
+  const key = cacheDirectory(connection, car) + '/charge.json';
+  const credential = await digest([connection.url, car, connection.key]);
+  return coalesced(key + '/' + credential, async () => {
+    const saved = await ctx.store.get<HistoryCache<DataMap['charges']>>(key);
+    const entry = saved?.credential === credential ? saved : null;
+    let cursor = entry?.cursor;
+    let delta;
+    try {
+      delta = await ctx.query('chargeDelta', cursor ? {car, from:cursor.endMicros, id:cursor.id} : {car}, connection);
+    } catch (error) { return stale(entry, error); }
+    if (entry && delta.chargeDelta.length === 0) return entry.value;
+
+    const charges = new Map(entry?.value.charges.map(charge => [charge.id, charge]));
+    for (const {endMicros, ...charge} of delta.chargeDelta) {
+      const candidate = {endMicros, id:charge.id};
+      if (!cursor || compareSessions(candidate, cursor) > 0) cursor = candidate;
+      charges.set(charge.id, charge);
+    }
+    const value = {charges:Array.from(charges.values()).sort((a, b) => b.start - a.start || b.id - a.id)};
+    await ctx.store.put<HistoryCache<DataMap['charges']>>(key, {credential, cursor, value, savedAt:Date.now()});
     return value;
   });
 }
@@ -132,21 +159,14 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     await ctx.store.delete(path);
     return {ok:true};
   }
-  const params = paramsFor(body);
+  const params = paramsFor(action === 'charges' ? {car:body.car} : body);
   if (action === 'stats' && body.timezone != null) {
     if (typeof body.timezone !== 'string') throw fail(400,'统计时区无效');
     try { params.timezone = new Intl.DateTimeFormat('en',{timeZone:body.timezone}).resolvedOptions().timeZone; }
     catch { throw fail(400,'统计时区无效'); }
   }
   if (action !== 'vehicles' && !params.car) throw fail(400, '请选择车辆');
-  if (action === 'charges') {
-    const { car, from, to } = params;
-    const [list, stats] = await Promise.all([
-      ctx.query('chargeList', params, connection),
-      cached('chargeStats', {car, from, to}, ctx, connection)
-    ]);
-    return {...list, ...stats};
-  }
+  if (action === 'charges') return refreshCharges(params.car!, ctx, connection);
   if (action === 'battery') return refreshBattery(params.car!, ctx, connection);
   if (action === 'updates') return cached(action, params, ctx, connection);
   if (action !== 'share') return ctx.query(action, params, connection);

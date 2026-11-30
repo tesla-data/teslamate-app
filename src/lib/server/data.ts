@@ -3,7 +3,7 @@ import { summarizeBattery } from './battery.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
-  batteryRange, batterySessions, between, chargePoints, chargeRows, chargeTotals, driveRows,
+  batteryRange, batterySessions, between, chargeHistory, chargePoints, chargeRows, driveRows,
   millis, overview, positions, stateHistory
 } from './queries.ts';
 
@@ -13,8 +13,7 @@ const maxTime = 253402300799999;
 
 export type QueryMap = Omit<DataMap, 'charges'> & {
   batteryDelta: Pick<RowMap, 'battery' | 'latest'>;
-  chargeList: Omit<DataMap['charges'], 'totals'>;
-  chargeStats: Pick<DataMap['charges'], 'totals'>;
+  chargeDelta: Pick<RowMap, 'chargeDelta'>;
 };
 export type QueryAction = keyof QueryMap;
 
@@ -75,34 +74,22 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
     });
     return { charge: requireRecord(charge[0], '充电记录'), points };
   }
-  if (action === 'battery' || action === 'batteryDelta') {
-    const cursor = action === 'batteryDelta' && raw.from != null ? {
+  if (action === 'battery' || action === 'batteryDelta' || action === 'chargeDelta') {
+    const cursor = action !== 'battery' && raw.from != null ? {
       endMicros: integer(raw.from, 'from', 0, Number.MAX_SAFE_INTEGER),
       id: integer(raw.id, 'id', 1, 2147483647)
     } : undefined;
+    if (action === 'chargeDelta') return query({ chargeDelta: chargeHistory(car, cursor) });
     const delta = await query({ battery: batterySessions(car, cursor), latest: batteryRange(car) });
     return action === 'batteryDelta' ? delta : summarizeBattery(delta.battery, delta.latest[0]);
   }
   const range = readRange(raw, action);
   const interval = between('start_date', range.from, range.to);
-  if (action === 'drives' || action === 'chargeList') {
+  if (action === 'drives') {
     const page = integer(raw.page ?? 1, 'page', 1, 10000000);
     const paging = 'LIMIT ' + (PAGE_SIZE + 1) + ' OFFSET ' + (page - 1) * PAGE_SIZE;
-    if (action === 'drives') {
-      const { drives } = await query({ drives: driveRows(car, interval, paging) });
-      return { drives: drives.slice(0, PAGE_SIZE), hasMore: drives.length > PAGE_SIZE, page };
-    }
-    const { charges } = await query({ charges: chargeRows(car, interval, paging) });
-    return { charges: charges.slice(0, PAGE_SIZE), hasMore: charges.length > PAGE_SIZE, page };
-  }
-  if (action === 'chargeStats') {
-    const { totals: rows } = await query({ totals: chargeTotals(car, interval) });
-    const totals = { total: 0, ac: 0, dc: 0, unknown: 0 };
-    for (const { mode, energy } of rows) {
-      totals[mode] += energy;
-      totals.total += energy;
-    }
-    return { totals };
+    const { drives } = await query({ drives: driveRows(car, interval, paging) });
+    return { drives: drives.slice(0, PAGE_SIZE), hasMore: drives.length > PAGE_SIZE, page };
   }
   if (action === 'positions' || action === 'trip') {
     if (action === 'positions' || range.to - range.from > 2 * DAY) {

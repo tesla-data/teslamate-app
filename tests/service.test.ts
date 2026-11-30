@@ -15,7 +15,7 @@ function fixture() {
   const results: Partial<QueryMap> = {
     positions:{positions}, trip:{positions, drives:[], charges:[],chargePoints:[]},
     drives:{drives:[],hasMore:false,page:1}, updates:{updates:[]},
-    chargeList:{charges:[],hasMore:false,page:1}, chargeStats:{totals:{ac:10,dc:5,unknown:0,total:15}}
+    chargeDelta:{chargeDelta:[]}
   };
   const query: ServiceContext['query'] = async <A extends QueryAction>(action:A) => {
     calls.push(action);
@@ -48,20 +48,38 @@ test('identical requests share cache only within an instance and credential', as
   expect(ctx.calls.length).toBe(3);
   expect([...ctx.files.keys()].join(' ')).not.toContain(base.key);
 });
-test('live queries bypass existing cache and charging pages share only their statistics', async () => {
+test('driving queries bypass the previous cache', async () => {
   const ctx = fixture();
   const oldKey = 'cache/v1/' + await digest([base.url.slice(0,-1), base.key, 'drives', {car:1, from:1, to:100}]);
   ctx.files.set(oldKey, JSON.stringify({value:{drives:[],hasMore:false,page:99},expires:Date.now()+60000}));
-  for (let page=1; page<=2; page++) {
-    expect((await handleAction('drives', {...base,to:100}, ctx)).page).toBe(1);
-    expect((await handleAction('charges', {...base,to:100,page}, ctx)).totals.total).toBe(15);
-  }
-  await handleAction('charges', {...base,to:200}, ctx);
-  expect(ctx.calls.filter(a=>a==='drives')).toHaveLength(2);
-  expect(ctx.calls.filter(a=>a==='chargeList')).toHaveLength(3);
-  expect(ctx.calls.filter(a=>a==='chargeStats')).toHaveLength(2);
-  expect(ctx.files.size).toBe(3);
+  expect((await handleAction('drives', {...base,to:100}, ctx)).page).toBe(1);
+  expect(ctx.calls).toEqual(['drives']);
 });
+
+test('charge history returns all cached and new records independent of page and time range', async () => {
+  const ctx = fixture();
+  const queries: unknown[] = [];
+  let delta = [{id:1, start:100, end:200, endMicros:200100}];
+  const service = {...ctx, query: (async (action, params) => {
+    ctx.calls.push(action);
+    queries.push(params);
+    return {chargeDelta:delta};
+  }) as ServiceContext['query']};
+  expect((await handleAction('charges', {...base, from:500, to:1000, page:2}, service)).charges.map(row=>row.id)).toEqual([1]);
+  const dir = new Bun.CryptoHasher('md5').update('https://example.org/grafana1').digest('hex');
+  const key = `cache/${dir}/charge.json`;
+  expect([...ctx.files.keys()]).toEqual([key]);
+
+  delta = [{id:2, start:50, end:200, endMicros:200900}];
+  const result = await handleAction('charges', base, service);
+  expect(result.charges.map(row=>row.id)).toEqual([1, 2]);
+  expect(result.charges[0]).not.toHaveProperty('endMicros');
+  delta = [];
+  expect(await handleAction('charges', base, service)).toEqual(result);
+  expect(ctx.calls).toEqual(['chargeDelta', 'chargeDelta', 'chargeDelta']);
+  expect(queries).toEqual([{car:1}, {car:1, from:200100, id:1}, {car:1, from:200900, id:2}]);
+});
+
 test('invalid dates and arbitrary actions are rejected before querying',async()=>{
  const ctx=fixture();
  for(const [action,params] of [['share',{kind:'range',to:0}],['sql',{}]] as const) {

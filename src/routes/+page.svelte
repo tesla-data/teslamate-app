@@ -6,6 +6,7 @@
   import ShareForm from '$lib/ui/ShareForm.svelte';
   import Icon from '$lib/ui/Icon.svelte';
   import VehiclePicker from '$lib/ui/VehiclePicker.svelte';
+  import {chargePage,chargeRanges,type ChargeRange} from '$lib/ui/charge-history.ts';
   import {clearOverviews,loadOverview,saveOverview} from '$lib/ui/overview-cache.ts';
   import {nav,localDate,dayRange,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
   import type { Vehicle, DataParams } from '$lib/types.ts';
@@ -19,12 +20,15 @@
   let view: ViewAction | 'settings' = 'overview', id: number | null = null, page=1;
   let data: PageResult | null = null, detail: DetailResult | null = null;
   let ready=false, connecting=false, loading=false, detailBusy=false;
-  let error='', connectionError='', detailError='', shareOpen=false, allDates=false;
+  let error='', connectionError='', detailError='', shareOpen=false;
+  let chargeRange: ChargeRange = 'all';
   let mobileNavOpen=false;
   let mobileNav: HTMLDivElement, mobileNavToggle: HTMLButtonElement;
   let start='', end='';
   let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
   const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
+  $: records = data?.action === 'charges' ? {...data,...chargePage(data.charges,chargeRange,page)}
+    : data?.action === 'drives' ? data : null;
   $: vehicle = vehicles.find(v=>Number(v.id)===Number(car));
   $: isSettings = !connection || view==='settings';
   $: title = isSettings ? '实例设置' : nav.find(n=>n[0]===view)?.[1] || '车辆概览';
@@ -52,7 +56,7 @@
   function defaults() {
     const today = new Date(), first = new Date(today);
     first.setDate(first.getDate()-29);
-    start = localDate(first); end=localDate(today); allDates=view==='charges';
+    start=localDate(first);end=localDate(today);chargeRange='all';
   }
   function parseRoute(): {tab: ViewAction | 'settings'; record: number | null} {
     const [tab,search=''] = window.location.hash.slice(1).split('?');
@@ -86,9 +90,15 @@
     history.replaceState(history.state,'','#'+view);
     detailController?.abort();detail=null;detailBusy=false;detailError='';
   }
-  function changePage(value: number) {page=value;resetRecord();refresh()}
+  function changePage(value: number) {
+    page=value;resetRecord();
+    if (view!=='charges') refresh();
+  }
+  function changeChargeRange() {
+    page=1;resetRecord();
+  }
   function applyFilter() {
-    try {if(!allDates) dayRange(start,end)}
+    try {dayRange(start,end)}
     catch(err){error=messageOf(err);return}
     page=1;resetRecord();refresh();
   }
@@ -168,9 +178,10 @@
     const abort=queryController=new AbortController();
     loading=true;
     try {
-      const params: DataParams={car,page};
+      const params: DataParams={car};
+      if (view==='drives') params.page=page;
       if (view==='stats') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (['drives','charges','stats'].includes(view) && !allDates) Object.assign(params,dayRange(start,end));
+      if (view==='drives' || view==='stats') Object.assign(params,dayRange(start,end));
       const result=await request(view,profile,params,abort.signal);
       if (abort.signal.aborted) return;
       data=result;
@@ -234,19 +245,24 @@
       {:else if !connection || car===null || view==='settings'}
         <Settings {profiles} {showFullVin} {setShowFullVin} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
       {:else}
-        {#if ['drives','charges','stats'].includes(view)}
+        {#if view==='charges'}
+          <div class="tm-filters">
+            <label>时间范围<select bind:value={chargeRange} on:change={changeChargeRange}>
+              {#each chargeRanges as [value,label]}<option {value}>{label}</option>{/each}
+            </select></label>
+          </div>
+        {:else if view==='drives' || view==='stats'}
           <form class="tm-filters" on:submit|preventDefault={applyFilter}>
-            {#if view==='charges'}<label>时间范围<select value={allDates?'all':'range'} on:change={event=>{allDates=event.currentTarget.value==='all';applyFilter()}}><option value="all">全部记录</option><option value="range">选择日期</option></select></label>{/if}
-            {#if !allDates}<label>开始日期<input type="date" required bind:value={start}/></label><label>结束日期<input type="date" required min={start} bind:value={end}/></label><button class="tm-btn">应用筛选</button>{/if}
+            <label>开始日期<input type="date" required bind:value={start}/></label><label>结束日期<input type="date" required min={start} bind:value={end}/></label><button class="tm-btn">应用筛选</button>
           </form>
         {/if}
         <div class="tm-stack">
           {#if view==='drives' && shareOpen}<ShareForm {connection} {car} drive={detail?.action==='drive' ? detail.drive : null}/>{/if}
           {#if loading && !data}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
-            {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电统计' : '记录'}。</p>{/if}
-            {#if data.action==='drives' || data.action==='charges'}<Records {data} {detail} {detailBusy} {detailError} {id} {page} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
-            {:else}<Dashboard {data} {vehicle} {showFullVin}/>{/if}
+            {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电记录' : '记录'}。</p>{/if}
+            {#if records}<Records data={records} {detail} {detailBusy} {detailError} {id} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
+            {:else if data.action!=='drives' && data.action!=='charges'}<Dashboard {data} {vehicle} {showFullVin}/>{/if}
           {/if}
         </div>
       {/if}

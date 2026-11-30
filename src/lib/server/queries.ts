@@ -1,3 +1,5 @@
+import type { SessionCursor } from './session-cursor.ts';
+
 // All interpolated IDs, epochs and page numbers originate in data.ts's integer validators.
 type Interval = { from: number; to: number };
 type Selection = { id: number } | Interval;
@@ -34,22 +36,23 @@ function chargerMode() {
   ) charger ON true`;
 }
 
-export function chargeRows(car: number, condition: string, paging = '') {
-  return `SELECT cp.id, ${millis('cp.start_date')} AS start, ${millis('cp.end_date')} AS "end",
+export function chargeRows(car: number, condition: string, includeCursor = false) {
+  const cursorColumn = includeCursor ? `, ${endMicros('cp.end_date')} AS "endMicros"` : '';
+  return `SELECT cp.id, ${millis('cp.start_date')} AS start, ${millis('cp.end_date')} AS "end"${cursorColumn},
     cp.charge_energy_added AS energy, cp.charge_energy_used AS "meterEnergy", cp.cost,
     cp.duration_min AS duration, cp.start_battery_level AS "startSoc", cp.end_battery_level AS "endSoc",
     coalesce(g.name, a.name, a.road, a.city) AS address, coalesce(charger.mode,'unknown') AS mode
-    FROM (SELECT * FROM charging_processes WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}
-          ORDER BY start_date DESC, id DESC ${paging}) cp
+    FROM (SELECT * FROM charging_processes WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}) cp
     LEFT JOIN geofences g ON g.id = cp.geofence_id LEFT JOIN addresses a ON a.id = cp.address_id
     ${chargerMode()} ORDER BY cp.start_date DESC, cp.id DESC`;
 }
 
-export function chargeTotals(car: number, condition: string) {
-  return `SELECT coalesce(charger.mode,'unknown') AS mode, sum(cp.charge_energy_added) AS energy
-    FROM charging_processes cp ${chargerMode()}
-    WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL AND cp.charge_energy_added > 0
-      AND ${condition} GROUP BY 1`;
+const endMicros = (field: string) => `(extract(epoch from ${field}) * 1000000)::bigint`;
+const afterSession = (cursor: SessionCursor) =>
+  `(end_date, id) > (timestamp 'epoch' + interval '${cursor.endMicros} microseconds', ${cursor.id})`;
+
+export function chargeHistory(car: number, cursor?: SessionCursor) {
+  return chargeRows(car, cursor ? afterSession(cursor) : 'true', true);
 }
 
 export function positions(car: number, selection: Interval, mapOnly: boolean): string;
@@ -93,9 +96,8 @@ export function chargePoints(car: number, selection: Selection) {
     WHERE cp.car_id = ${car} AND ${'id' in selection ? 'cp.id = ' + selection.id : between('c.date', selection.from, selection.to)}`, 10000);
 }
 
-export function batterySessions(car: number, cursor?: {endMicros: number; id: number}) {
-  const boundary = cursor == null ? '' :
-    `AND (end_date, id) > (timestamp 'epoch' + interval '${cursor.endMicros} microseconds', ${cursor.id})`;
+export function batterySessions(car: number, cursor?: SessionCursor) {
+  const boundary = cursor ? `AND ${afterSession(cursor)}` : '';
   return `WITH sessions AS (
     SELECT * FROM charging_processes
     WHERE car_id = ${car} AND end_date IS NOT NULL AND charge_energy_added > 0 ${boundary}
@@ -104,7 +106,7 @@ export function batterySessions(car: number, cursor?: {endMicros: number; id: nu
       row_number() over (partition by c.charging_process_id order by c.date DESC, c.id DESC) AS sample_rank
     FROM sessions JOIN charges c ON c.charging_process_id = sessions.id
     WHERE c.usable_battery_level > 0 AND c.rated_battery_range_km > 0
-  ) SELECT s.id, (extract(epoch from s.end_date) * 1000000)::bigint AS "endMicros",
+  ) SELECT s.id, ${endMicros('s.end_date')} AS "endMicros",
     ${millis("date_trunc('day',s.end_date)")} AS time, s.charge_energy_added AS energy,
     CASE WHEN s.duration_min > 10 AND s.end_battery_level <= 95 THEN
       round((s.charge_energy_added / nullif(s.end_rated_range_km - s.start_rated_range_km, 0))::numeric, 3)

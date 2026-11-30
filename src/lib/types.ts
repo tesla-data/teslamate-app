@@ -118,7 +118,7 @@ export interface DataMap {
   overview: OverviewData;
   drives: PageInfo & { drives: Drive[] };
   drive: { drive: Drive; positions: Point[] };
-  charges: PageInfo & { charges: Charge[]; totals: Record<ChargeMode | 'total', number> };
+  charges: { charges: Charge[] };
   charge: { charge: Charge; points: ChargePoint[] };
   positions: { positions: Point[] };
   trip: TripData;

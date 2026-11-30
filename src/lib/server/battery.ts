@@ -1,13 +1,9 @@
 import { estimatedFullRange } from '../range.ts';
 import type { BatteryData } from '../types.ts';
 import type { RowMap } from './rows.ts';
+import { compareSessions } from './session-cursor.ts';
 
 export type BatterySession = RowMap['battery'][number];
-export type BatteryCursor = Pick<BatterySession, 'endMicros' | 'id'>;
-
-export function compareBatterySessions(a: BatteryCursor, b: BatteryCursor): number {
-  return a.endMicros - b.endMicros || a.id - b.id;
-}
 
 function modalEfficiency(sessions: BatterySession[]): number | null {
   const counts = new Map<number, number>();
@@ -33,7 +29,7 @@ export function summarizeBattery(sessions: BatterySession[], latest?: RowMap['la
   let reference: number | null = null;
   let lastSample: number | null = null;
   let samples = 0, total = 0;
-  const sorted = sessions.toSorted((a, b) => compareBatterySessions(b, a));
+  const sorted = sessions.toSorted((a, b) => compareSessions(b, a));
   for (const {endMicros, time, energy, ratedRange, soc, odometer} of sorted) {
     if (factor <= 0 || energy < factor || ratedRange == null || soc == null) continue;
     const capacity = ratedRange * factor / soc;
