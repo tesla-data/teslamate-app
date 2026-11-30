@@ -4,7 +4,6 @@
   import Records from '$lib/ui/Records.svelte';
   import Dashboard from '$lib/ui/Dashboard.svelte';
   import ShareForm from '$lib/ui/ShareForm.svelte';
-  import ThemeSwitch from '$lib/ui/ThemeSwitch.svelte';
   import Icon from '$lib/ui/Icon.svelte';
   import {clearOverviews,loadOverview,saveOverview} from '$lib/ui/overview-cache.ts';
   import {nav,localDate,dayRange,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
@@ -191,7 +190,6 @@
       <div class="tm-tools">{#if connection}<Icon name="car"/><select aria-label="当前车辆" value={car} on:change={e=>changeCar(e.currentTarget.value)}>{#each vehicles as v}<option value={v.id}>{v.name || '车辆 '+v.id}</option>{/each}</select>{:else}<span class="tm-label">车辆数据</span>{/if}</div>
       <div class="tm-tools">
         {#if connection}<button class="tm-icon-button" aria-label="刷新数据" title="刷新数据" disabled={loading || connecting} on:click={()=>view==='settings' && connection?connect(connection,false):refresh()}><Icon name="refresh" size={17}/></button>{/if}
-        <ThemeSwitch/>
       </div>
     </header>
     <div class="tm-content">

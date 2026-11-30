@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import ThemeSwitch from './ThemeSwitch.svelte';
   import type { Profile } from './format.ts';
   export let profiles: Profile[] = [];
   export let selected = '';
@@ -27,4 +28,12 @@
     {:else}<div class="tm-empty">尚未添加实例</div>{/each}
   </section>
 </div>
+<section class="tm-panel tm-section-head appearance">
+  <h2>主题</h2>
+  <ThemeSwitch/>
+</section>
+
+<style>
+  .appearance {margin:16px 0 0}
+</style>
 
