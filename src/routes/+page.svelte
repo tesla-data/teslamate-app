@@ -5,6 +5,7 @@
   import Dashboard from '$lib/ui/Dashboard.svelte';
   import ShareForm from '$lib/ui/ShareForm.svelte';
   import Icon from '$lib/ui/Icon.svelte';
+  import VehiclePicker from '$lib/ui/VehiclePicker.svelte';
   import {clearOverviews,loadOverview,saveOverview} from '$lib/ui/overview-cache.ts';
   import {nav,localDate,dayRange,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
   import type { Vehicle, DataParams } from '$lib/types.ts';
@@ -141,9 +142,9 @@
     save();
     localStorage.removeItem('teslamate_api_urlbase');localStorage.removeItem('teslamate_apikey');
   }
-  function changeCar(value: string) {
-    if (!connection) return;
-    car=Number(value);
+  function changeCar(value: number) {
+    if (!connection || car===value) return;
+    car=value;
     remember({...connection,car});
     resetRecord();page=1;shareOpen=false;refresh();
   }
@@ -219,7 +220,7 @@
           <a href="#settings" class:active={isSettings} aria-current={isSettings?'page':undefined} on:click={closeMobileNav}><Icon name="gear"/>设置</a>
         </nav>
       </div>
-      <div class="tm-tools">{#if connection}<Icon name="car"/><select aria-label="当前车辆" value={car} on:change={e=>changeCar(e.currentTarget.value)}>{#each vehicles as v}<option value={v.id}>{v.name || '车辆 '+v.id}</option>{/each}</select>{:else}<span class="tm-label">车辆数据</span>{/if}</div>
+      {#if connection}<VehiclePicker {vehicles} {car} onSelect={changeCar}/>{:else}<div class="tm-tools"><span class="tm-label">车辆数据</span></div>{/if}
       <div class="tm-tools">
         {#if connection}<button class="tm-icon-button" aria-label="刷新数据" title="刷新数据" disabled={loading || connecting} on:click={()=>view==='settings' && connection?connect(connection,false):refresh()}><Icon name="refresh" size={17}/></button>{/if}
       </div>

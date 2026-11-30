@@ -14,6 +14,7 @@
     share:'M12 15V3 M7 8l5-5 5 5 M4 13v7h16v-7',
     arrow:'m9 5 7 7-7 7', back:'m15 5-7 7 7 7',
     menu:'M4 6h16 M4 12h16 M4 18h16', close:'m6 6 12 12 M18 6 6 18',
+    chevronDown:'m6 9 6 6 6-6', check:'m5 12 4 4 10-10',
     car:'M4 11l2-6h12l2 6 M3 11h18v7H3z M5 18v2 M19 18v2 M6 14h2 M16 14h2',
     refresh:'M20 10a8 8 0 1 0 0 5 M20 4v6h-6',
     plug:'M8 3v5 M16 3v5 M6 8h12v2a6 6 0 0 1-12 0z M12 16v5',
