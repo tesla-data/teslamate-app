@@ -31,7 +31,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
 .tm-main {min-width:0;padding:0 clamp(22px,4vw,68px) 56px}
 .tm-topbar {min-height:77px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
 .tm-topbar select {width:auto;max-width:min(40vw,230px);background:transparent;border:0;font-weight:600;padding:6px 2px;font-size:14px}
-.tm-topbar .tm-brand {display:none}
+.tm-mobile-nav,.tm-nav-panel[hidden] {display:none}
 .tm-tools,.tm-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tm-theme,.tm-icon-button {border:1px solid var(--line);color:var(--ink);background:var(--surface);width:36px;height:36px;padding:0;display:inline-grid;place-items:center;border-radius:50%}
 .tm-heading {display:flex;align-items:center;justify-content:space-between;gap:20px;margin:32px 0 24px}
@@ -102,18 +102,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
  .tm-main {padding-inline:22px}
 }
 @media(max-width:760px){
- .tm-shell {display:flex;flex-direction:column}
- .tm-sidebar {display:contents}
- .tm-sidebar>.tm-brand,.tm-rail-end {display:none}
- .tm-nav {order:1;display:flex;overflow-x:auto;gap:3px;background:var(--surface);padding:6px 12px;border-bottom:1px solid var(--line)}
- .tm-nav a {padding:8px 10px;font-size:13px;gap:6px}
- .tm-nav svg {width:16px}
- .tm-main {display:contents}
- .tm-topbar {order:0;background:var(--surface);padding:10px 15px;min-height:57px;border:0}
- .tm-topbar .tm-brand {display:flex;font-size:20px;gap:6px}
- .tm-topbar .tm-mark {height:29px;width:29px;border-radius:8px}
- .tm-topbar .tm-mark svg {width:20px}
- .tm-content {order:2;min-width:0;padding:0 14px 40px}
+ .tm-shell {display:block}
+ .tm-sidebar {display:none}
+ .tm-main {padding:0}
+ .tm-topbar {background:var(--surface);padding:6px 15px;min-height:57px;border:0}
+ .tm-mobile-nav {display:block;position:relative}
+ .tm-nav-toggle {width:44px;height:44px;border-radius:8px}
+ .tm-nav-panel {position:absolute;z-index:10;top:calc(100% + 7px);left:0;width:min(218px,calc(100vw - 30px));max-height:calc(100dvh - 64px);overflow:auto;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0002}
+ .tm-topbar .tm-tools {min-width:0;flex-wrap:nowrap}
+ .tm-topbar select {min-width:0}
+ .tm-content {min-width:0;padding:0 14px 40px}
  .tm-heading {margin:22px 0 16px}
  .tm-split,.tm-columns {grid-template-columns:minmax(0,1fr)}
  .tm-split.open .tm-records {display:none}

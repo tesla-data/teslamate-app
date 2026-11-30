@@ -19,6 +19,8 @@
   let data: PageResult | null = null, detail: DetailResult | null = null;
   let ready=false, connecting=false, loading=false, detailBusy=false;
   let error='', connectionError='', detailError='', shareOpen=false, allDates=false;
+  let mobileNavOpen=false;
+  let mobileNav: HTMLDivElement, mobileNavToggle: HTMLButtonElement;
   let start='', end='';
   let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
   const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
@@ -59,10 +61,21 @@
   }
   function route(force=false) {
     const {tab,record}=parseRoute(), tabChanged=view!==tab, recordChanged=record!==id;
+    mobileNavOpen=false;
     view=tab; id=record;
     if(tabChanged || force) {
       page=1; shareOpen=false; defaults(); refresh();
     } else if(recordChanged) loadDetail();
+  }
+  function closeMobileNav() {
+    mobileNavOpen=false;
+    mobileNavToggle.focus();
+  }
+  function handleMobileNavKey(event: KeyboardEvent) {
+    if (mobileNavOpen && event.key==='Escape') closeMobileNav();
+  }
+  function dismissMobileNav(event: MouseEvent) {
+    if (mobileNavOpen && event.target instanceof Node && !mobileNav.contains(event.target)) mobileNavOpen=false;
   }
   function selectRecord(value: number | null) {
     window.location.hash=view+(value?'?id='+value:'');
@@ -181,19 +194,31 @@
   });
 </script>
 <svelte:head><title>{title} · TeslaMate</title><meta name="description" content="TeslaMate 行程、充电与车辆数据"/></svelte:head>
+<svelte:window on:keydown={handleMobileNavKey} on:click={dismissMobileNav}/>
+
+{#snippet navLinks(onSelect?: () => void)}
+  {#each nav as n}<a href={'#'+n[0]} class:active={!isSettings && view===n[0]} aria-current={!isSettings && view===n[0]?'page':undefined} on:click={onSelect}><Icon name={n[2]}/>{n[1]}</a>{/each}
+{/snippet}
 
 <div class="tm-shell">
   <aside class="tm-sidebar">
     <a class="tm-brand" href="#overview"><span class="tm-mark"><Icon name="route" size={25}/></span>TeslaMate</a>
     <nav class="tm-nav" aria-label="主导航">
-      {#each nav as n}<a href={'#'+n[0]} class:active={!isSettings && view===n[0]} aria-current={!isSettings && view===n[0]?'page':undefined}><Icon name={n[2]}/>{n[1]}</a>{/each}
-      <a class="tm-mobile" href="#settings" class:active={isSettings}><Icon name="gear"/>设置</a>
+      {@render navLinks()}
     </nav>
     <div class="tm-rail-end"><a class="tm-nav-button" class:active={isSettings} href="#settings"><Icon name="gear"/>实例设置</a></div>
   </aside>
   <main class="tm-main">
     <header class="tm-topbar">
-      <a class="tm-brand" href="#overview"><span class="tm-mark"><Icon name="route"/></span>TeslaMate</a>
+      <div class="tm-mobile-nav" bind:this={mobileNav}>
+        <button class="tm-icon-button tm-nav-toggle" type="button" bind:this={mobileNavToggle} aria-label={mobileNavOpen?'关闭导航':'打开导航'} aria-expanded={mobileNavOpen} aria-controls="mobile-navigation" on:click={()=>mobileNavOpen=!mobileNavOpen}>
+          <Icon name={mobileNavOpen?'close':'menu'} size={20}/>
+        </button>
+        <nav class="tm-nav tm-nav-panel" id="mobile-navigation" aria-label="主导航" hidden={!mobileNavOpen}>
+          {@render navLinks(closeMobileNav)}
+          <a href="#settings" class:active={isSettings} aria-current={isSettings?'page':undefined} on:click={closeMobileNav}><Icon name="gear"/>设置</a>
+        </nav>
+      </div>
       <div class="tm-tools">{#if connection}<Icon name="car"/><select aria-label="当前车辆" value={car} on:change={e=>changeCar(e.currentTarget.value)}>{#each vehicles as v}<option value={v.id}>{v.name || '车辆 '+v.id}</option>{/each}</select>{:else}<span class="tm-label">车辆数据</span>{/if}</div>
       <div class="tm-tools">
         {#if connection}<button class="tm-icon-button" aria-label="刷新数据" title="刷新数据" disabled={loading || connecting} on:click={()=>view==='settings' && connection?connect(connection,false):refresh()}><Icon name="refresh" size={17}/></button>{/if}
