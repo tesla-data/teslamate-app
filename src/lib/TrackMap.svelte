@@ -36,7 +36,7 @@
   function reset(){offset=0;dx=0;dy=0;}
   $: compact=viewportWidth>0 && viewportWidth<=760 && containerWidth>0;
   $: width=compact ? containerWidth : defaultWidth;
-  $: height=compact ? Math.max(180,Math.round(width*defaultHeight/defaultWidth)) : defaultHeight;
+  $: height=compact ? Math.max(180,Math.round(width*defaultHeight/defaultWidth))+(marker ? 0 : 48) : defaultHeight;
   $: projected=project(positions);
   $: markerPosition=marker ? projectLocation(marker) : null;
   $: {projected;markerPosition;width;height;reset();}
