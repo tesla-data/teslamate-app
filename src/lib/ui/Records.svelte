@@ -75,7 +75,7 @@
     {#each rows as row (row.id)}
       <button class="tm-record" class:selected={Number(id)===Number(row.id)} on:click={event=>openRecord(row.id,event.currentTarget)}>
         <span><strong>{#if 'distance' in row}{(row.from || '起点')+' → '+(row.to || '终点')}{:else}{row.address || '充电'}{#if row.mode==='dc'}{@render dcBolt()}{/if}{/if}</strong>
-        <small>{when(row.start)} · {'distance' in row ? fmt(row.distance)+' km' : fmt(row.energy)+' kWh'}</small></span><Icon name="arrow" size={15}/>
+        <small>{when(row.start)} · {#if 'distance' in row}{fmt(row.distance)} km{:else}{fmt(row.energy)} kWh{#if row.duration != null}{' · ' + minutes(row.duration)}{/if}{/if}</small></span><Icon name="arrow" size={15}/>
       </button>
     {:else}<div class="tm-empty">所选范围内没有记录</div>{/each}
     {#if page>1 || data.hasMore}<div class="tm-paging"><button class="tm-btn" disabled={page<=1} on:click={()=>changePage(page-1)}>上一页</button><span>第 {page} 页</span><button class="tm-btn" disabled={!data.hasMore} on:click={()=>changePage(page+1)}>下一页</button></div>{/if}
