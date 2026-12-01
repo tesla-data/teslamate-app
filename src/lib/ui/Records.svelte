@@ -54,7 +54,7 @@
   function chargeRange(start: number | null, end: number | null, unit: '%' | 'km') {
     if (start == null && end == null) return '—';
     const endpoint = (value: number | null) => value == null ? '—' : fmt(Math.round(value)) + unit;
-    return `${endpoint(start)} - ${endpoint(end)}`;
+    return {start:endpoint(start), end:endpoint(end)};
   }
 </script>
 {#snippet dcBolt()}
@@ -93,13 +93,16 @@
       {@const charge = detail.charge}
       {@const averagePower = charge.energy != null && charge.duration != null && charge.duration > 0
         ? charge.energy * 60 / charge.duration : null}
-      <section class="tm-panel"><h2>{charge.address || '充电详情'}{#if charge.mode==='dc'}{@render dcBolt()}{/if}</h2>
-      <p class="tm-msg">{when(charge.start)} — {when(charge.end)}{#if charge.averageOutsideTemperature != null}{` · ${fmt(charge.averageOutsideTemperature)} °C`}{/if}{#if averagePower != null}{` · ${fmt(averagePower)} kW`}{/if}</p>
-      <Metrics items={[
-        ['充入电量',fmt(charge.energy),'kWh'],['时长',minutes(charge.duration)],
-        ['电量',chargeRange(charge.startSoc,charge.endSoc,'%')],
-        ['表显里程',chargeRange(charge.startRatedRange,charge.endRatedRange,'km')]
-      ]}/></section>
+      <section class="tm-panel charge-summary">
+        <h2>{charge.address || '充电详情'}{#if charge.mode==='dc'}{@render dcBolt()}{/if}</h2>
+        <p class="tm-msg">{when(charge.start)} — {when(charge.end)}</p>
+        <Metrics items={[
+          ['充入电量',fmt(charge.energy),'kWh'],['时长',minutes(charge.duration)],
+          ['平均功率',fmt(averagePower),'kW'],['温度',fmt(charge.averageOutsideTemperature),'°C'],
+          ['电量',chargeRange(charge.startSoc,charge.endSoc,'%')],
+          ['表显里程',chargeRange(charge.startRatedRange,charge.endRatedRange,'km')]
+        ]}/>
+      </section>
       <section class="tm-panel"><h2>充电位置</h2>
         <TrackMap marker={{lat:charge.lat,lon:charge.lon,icon:chargePin,label:'充电位置地图',grayscale:charge.mode==='ac'}}/>
       </section>
@@ -113,6 +116,10 @@
   .dc-bolt {display:inline-flex;align-items:center;height:1lh;vertical-align:top;margin-inline-start:.3em;color:var(--accent)}
   @media(min-width:761px) {
     .tm-detail {position:sticky;top:16px;min-width:0;max-height:calc(100dvh - 72px);overflow:auto}
+  }
+  @media(max-width:760px) {
+    .charge-summary :global(.tm-metrics) {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .charge-summary :global(.tm-metric) {padding:11px 9px;overflow-wrap:anywhere}
   }
 </style>
 
