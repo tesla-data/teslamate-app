@@ -55,6 +55,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
 .tm-form input,.tm-form select,.tm-filters input,.tm-filters select,.tm-share-url {min-width:0;max-width:100%;border-radius:8px;padding:10px 12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:14px}
 .tm-form .tm-btn {justify-self:start}
 .tm-filters {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.tm-charge-ranges .tm-btn {min-height:44px;white-space:nowrap}
 .tm-msg {font-size:14px;color:var(--muted);margin:.6em 0;line-height:1.6}
 .tm-msg.error {color:var(--danger)}
 .tm-split {display:grid;grid-template-columns:minmax(235px, .8fr) minmax(0,1.6fr);gap:16px;align-items:start}
@@ -114,6 +115,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
  .tm-split.open .tm-records {display:none}
  .tm-split:not(.open) .tm-detail {display:none}
  .tm-filters {gap:8px}
+ .tm-charge-ranges .tm-btn {flex:1;padding-inline:8px}
  .tm-filters label {max-width:48%}
  .tm-filters input {padding:8px 5px}
  .tm-metrics:has(>:nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))}

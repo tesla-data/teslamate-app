@@ -94,7 +94,9 @@
     page=value;resetRecord();
     if (view!=='charges') refresh();
   }
-  function changeChargeRange() {
+  function changeChargeRange(value: ChargeRange) {
+    if (chargeRange===value) return;
+    chargeRange=value;
     page=1;resetRecord();
   }
   function applyFilter() {
@@ -246,10 +248,10 @@
         <Settings {profiles} {showFullVin} {setShowFullVin} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
       {:else}
         {#if view==='charges'}
-          <div class="tm-filters">
-            <label>时间范围<select bind:value={chargeRange} on:change={changeChargeRange}>
-              {#each chargeRanges as [value,label]}<option {value}>{label}</option>{/each}
-            </select></label>
+          <div class="tm-filters tm-charge-ranges" role="group" aria-label="充电时间范围">
+            {#each chargeRanges as [value,label]}
+              <button class="tm-btn" class:primary={chargeRange===value} type="button" aria-pressed={chargeRange===value} on:click={()=>changeChargeRange(value)}>{label}</button>
+            {/each}
           </div>
         {:else if view==='drives' || view==='stats'}
           <form class="tm-filters" on:submit|preventDefault={applyFilter}>
