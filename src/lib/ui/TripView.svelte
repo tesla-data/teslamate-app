@@ -3,7 +3,7 @@
   import Chart from '$lib/Chart.svelte';
   import ChargeCurve from './ChargeCurve.svelte';
   import Metrics from './Metrics.svelte';
-  import {fmt,when,minutes} from './format.ts';
+  import {fmt,localDate,metricRange,when,minutes} from './format.ts';
   import './ui.css';
   import type { TripData } from '$lib/types.ts';
   export let data: TripData;
@@ -18,17 +18,46 @@
   $: positions = active ? (data.positions || []).filter(p => p.driveId === active.id || (p.time >= active.start && p.time <= active.end)) : (data.positions || []);
   $: chargePoints = (data.chargePoints || []).filter(p => p.chargeId === charge?.id);
   const driveSeries = [{key:'speed',label:'速度',unit:'km/h'},{key:'power',label:'功率',unit:'kW'},{key:'soc',label:'电量',unit:'%'}] as const;
+
+  function driveTimeRange(start: number, end: number) {
+    const [startDay, startTime] = localDate(start,true).split('T');
+    const [endDay, endTime] = localDate(end,true).split('T');
+    const cutoff = new Date();
+    const day = cutoff.getDate();
+    cutoff.setMonth(cutoff.getMonth() - 2, 0);
+    cutoff.setDate(Math.min(day, cutoff.getDate()));
+    const date = (startDay >= localDate(cutoff) ? startDay.slice(5) : startDay).replaceAll('-', '/');
+    return date + ' ' + startTime + ' - ' + (startDay===endDay ? '' : '次日 ') + endTime;
+  }
 </script>
 <div class="tm-stack">
-  {#if !mapOnly && drives.length}
+  {#if !mapOnly && data.drive}
+    {@const drive = data.drive}
+    {@const whPerKm = drive.energy != null && drive.distance != null && drive.distance > 0 ? drive.energy * 1000 / drive.distance : null}
+    {@const odometer = metricRange(drive.startOdometer,drive.endOdometer,'km')}
+    <section class="tm-panel drive-summary">
+      <h2>{drive.from || '起点'} → {drive.to || '终点'}</h2>
+      <Metrics smallerRangeEnd items={[
+        ['行驶里程',fmt(drive.distance),'km'],
+        ['时长',minutes(drive.duration)],
+        ['能耗',fmt(whPerKm),'Wh/km'],
+        ['均速',fmt(drive.averageSpeed),'km/h'],
+        ['电量',metricRange(drive.startSoc,drive.endSoc,'%')],
+        ['表显里程',metricRange(drive.startRatedRange,drive.endRatedRange,'km')]
+      ]}/>
+      <p class="tm-msg drive-meta">
+        <span>{driveTimeRange(drive.start,drive.end)}</span>
+        {#if typeof odometer !== 'string'}<span>{odometer.start.replace(/km$/, '')} - {odometer.end}</span>{/if}
+      </p>
+    </section>
+  {:else if !mapOnly && drives.length}
     <section class="tm-panel">
-      <h2>{data.drive ? (data.drive.from || '起点') + ' → ' + (data.drive.to || '终点') : '行程摘要'}</h2>
+      <h2>行程摘要</h2>
       <Metrics items={[
         ['行驶里程',fmt(drives.reduce((n,d)=>n+Number(d.distance || 0),0)),'km'],
         ['驾驶时长',minutes(drives.reduce((n,d)=>n+Number(d.duration || 0),0))],
         ['驾驶次数',drives.length,'次']
       ]}/>
-      {#if data.drive}<p class="tm-msg">{when(data.drive.start)} — {when(data.drive.end)}</p>{/if}
     </section>
   {/if}
   {#if !mapOnly && !data.drive && (drives.length || charges.length)}
@@ -48,4 +77,15 @@
     <ChargeCurve points={chargePoints}/>
   {/if}
 </div>
+
+<style>
+  .drive-summary {container:drive-summary / inline-size}
+  .drive-meta {display:flex;flex-wrap:wrap;gap:2px 12px}
+  .drive-summary :global(.tm-metrics) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .drive-summary :global(.tm-metric) {padding:11px 9px;overflow-wrap:anywhere}
+  .drive-summary :global(.tm-metric strong) {font-size:clamp(18px,4.5cqi,28px)}
+  @container drive-summary (min-width:645px) {
+    .drive-summary :global(.tm-metrics) {grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+</style>
 

@@ -199,12 +199,21 @@ test('incremental updates include the exact cursor before computing version usag
 });
 
 test('drive and telemetry both select an individual vehicle and drive', async () => {
-  const {source, requests} = fixture({drive: [{id: '12', from: '100', distance: '10.2', start: 1000, end: 2000}]});
+  const {source, requests} = fixture({drive: [{id: '12', from: '100', distance: '10.2', start: 1000, end: 2000,
+    energy: '1.45', averageSpeed: '51', startSoc: '78', endSoc: '75', startRatedRange: '392.7', endRatedRange: '377.5',
+    startOdometer: '23000.2', endOdometer: '23010.4'}]});
   const data = await queryData('drive', {car: 7, id: 12}, source);
   assert.equal(data.drive.id, 12);
   assert.equal(data.drive.from, '100');
   assert.equal(data.drive.distance, 10.2);
+  assert.deepEqual(
+    [data.drive.energy, data.drive.averageSpeed, data.drive.startSoc, data.drive.endSoc, data.drive.startRatedRange, data.drive.endRatedRange],
+    [1.45, 51, 78, 75, 392.7, 377.5]);
   assert.match(requests[0].rawSql, /car_id = 7.+id = 12/);
+  assert.match(requests[0].rawSql, /start_position\.id = d\.start_position_id/);
+  assert.match(requests[0].rawSql, /end_position\.id = d\.end_position_id/);
+  assert.deepEqual([data.drive.startOdometer, data.drive.endOdometer], [23000.2, 23010.4]);
+  assert.match(requests[0].rawSql, /d\.start_km AS "startOdometer", d\.end_km AS "endOdometer"/);
   assert.match(requests[1].rawSql, /car_id = 7.+drive_id = 12/);
 });
 

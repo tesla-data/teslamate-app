@@ -7,7 +7,7 @@
   import Metrics from './Metrics.svelte';
   import Icon from './Icon.svelte';
   import type {DriveHistoryRow} from '$lib/types.ts';
-  import {fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
+  import {fmt,metricRange,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
   export let data: ListResult;
   export let detail: DetailResult | null;
   export let detailError: string;
@@ -73,11 +73,6 @@
     }
   }
 
-  function chargeRange(start: number | null, end: number | null, unit: '%' | 'km') {
-    if (start == null && end == null) return '—';
-    const endpoint = (value: number | null) => value == null ? '—' : fmt(Math.round(value)) + unit;
-    return {start:endpoint(start), end:endpoint(end)};
-  }
 </script>
 {#snippet dcBolt()}
   <span class="dc-bolt" role="img" aria-label="直流充电" title="直流充电"><Icon name="bolt" size={14}/></span>
@@ -144,8 +139,8 @@
         <Metrics items={[
           ['充入电量',fmt(charge.energy),'kWh'],['时长',minutes(charge.duration)],
           ['平均功率',fmt(averagePower),'kW'],['温度',fmt(charge.averageOutsideTemperature),'°C'],
-          ['电量',chargeRange(charge.startSoc,charge.endSoc,'%')],
-          ['表显里程',chargeRange(charge.startRatedRange,charge.endRatedRange,'km')]
+          ['电量',metricRange(charge.startSoc,charge.endSoc,'%')],
+          ['表显里程',metricRange(charge.startRatedRange,charge.endRatedRange,'km')]
         ]}/>
       </section>
       <section class="tm-panel"><h2>充电位置</h2>

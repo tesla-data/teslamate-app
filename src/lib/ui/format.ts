@@ -50,6 +50,11 @@ const stampOptions = { month:'short', day:'numeric', hour:'2-digit', minute:'2-d
 const stamp = new Intl.DateTimeFormat('zh-CN', stampOptions);
 const stampWithYear = new Intl.DateTimeFormat('zh-CN', { ...stampOptions, year:'numeric' });
 export const fmt = (value: OptionalNumber) => value == null || !Number.isFinite(value) ? '—' : number.format(value);
+export function metricRange(start: OptionalNumber, end: OptionalNumber, unit: '%' | 'km') {
+  if (start == null && end == null) return '—';
+  const endpoint = (value: OptionalNumber) => value == null ? '—' : fmt(Math.round(value)) + unit;
+  return {start:endpoint(start), end:endpoint(end)};
+}
 export const when = (value: OptionalNumber) => value == null || !Number.isFinite(new Date(value).valueOf()) ? '—' : stamp.format(new Date(value));
 export function updatedAt(value: OptionalNumber, now = Date.now()) {
   if (value == null || !Number.isFinite(new Date(value).getTime())) return '—';

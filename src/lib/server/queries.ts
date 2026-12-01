@@ -9,7 +9,7 @@ const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZONE 'UTC'
 export const between = (field: string, from: number, to: number) =>
   `${field} >= ${dateAt(from)} AND ${field} < ${dateAt(to)}`;
 
-export function driveRows(car: number, condition: string, paging = '', extraColumns = '') {
+export function driveRows(car: number, condition: string, paging = '', extraColumns = '', extraJoins = '') {
   // Limit the driving rows before looking up labels, leave positions out of the list query.
   return `SELECT d.id, ${millis('d.start_date')} AS start, ${millis('d.end_date')} AS "end",
     d.distance, d.duration_min AS duration, d.speed_max AS "maxSpeed", d.power_max AS "maxPower",
@@ -21,7 +21,21 @@ export function driveRows(car: number, condition: string, paging = '', extraColu
     LEFT JOIN geofences g2 ON g2.id = d.end_geofence_id
     LEFT JOIN addresses a1 ON a1.id = d.start_address_id
     LEFT JOIN addresses a2 ON a2.id = d.end_address_id
+    ${extraJoins}
     ORDER BY d.start_date DESC, d.id DESC`;
+}
+
+export function driveDetail(car: number, id: number) {
+  return driveRows(car, `id = ${id}`, '', `,
+    CASE WHEN c.efficiency > 0 AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
+      THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy,
+    d.distance * 3600 / nullif(coalesce(nullif(d.duration_min, 0) * 60, extract(epoch FROM d.end_date - d.start_date)), 0) AS "averageSpeed",
+    start_position.battery_level AS "startSoc", end_position.battery_level AS "endSoc",
+    d.start_rated_range_km AS "startRatedRange", d.end_rated_range_km AS "endRatedRange",
+    d.start_km AS "startOdometer", d.end_km AS "endOdometer"`,
+    `LEFT JOIN cars c ON c.id = d.car_id
+    LEFT JOIN positions start_position ON start_position.id = d.start_position_id
+    LEFT JOIN positions end_position ON end_position.id = d.end_position_id`);
 }
 
 export function driveHistoryRows(car: number, condition: string, paging: string, zone: string) {

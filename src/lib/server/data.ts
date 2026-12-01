@@ -3,7 +3,7 @@ import { historicalBatteryEstimates, summarizeBattery } from './battery.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
-  batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveHistoryRows, driveRows,
+  batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveDetail, driveHistoryRows, driveRows,
   millis, overview, positions, stateHistory, updateHistory
 } from './queries.ts';
 
@@ -75,7 +75,7 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
     const id = integer(raw.id, 'id', 1, 2147483647);
     if (action === 'drive') {
       const { drive, positions: points } = await query({
-        drive: driveRows(car, 'id = ' + id), positions: positions(car, { id }, false)
+        drive: driveDetail(car, id), positions: positions(car, { id }, false)
       });
       return { drive: requireRecord(drive[0], '行程'), positions: points };
     }

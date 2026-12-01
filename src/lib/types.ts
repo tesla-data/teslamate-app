@@ -34,6 +34,17 @@ export interface DriveHistoryRow extends Drive {
   dayWhPerKm: number | null;
 }
 
+export interface DriveDetail extends Drive {
+  energy?: number | null;
+  averageSpeed?: number | null;
+  startSoc?: number | null;
+  endSoc?: number | null;
+  startRatedRange?: number | null;
+  endRatedRange?: number | null;
+  startOdometer?: number | null;
+  endOdometer?: number | null;
+}
+
 export type ChargeMode = 'ac' | 'dc' | 'unknown';
 export interface Charge {
   id: number;
@@ -75,7 +86,7 @@ export interface ChargePoint extends ChartPoint {
 }
 export interface TripData {
   positions: Point[];
-  drive?: Drive;
+  drive?: DriveDetail;
   drives?: Drive[];
   charges?: Charge[];
   chargePoints?: ChargePoint[];
@@ -84,7 +95,7 @@ export interface TripData {
   to?: number;
 }
 export type TripSnapshot =
-  | { kind: 'drive'; drive: Drive; positions: Point[] }
+  | { kind: 'drive'; drive: DriveDetail; positions: Point[] }
   | { kind: 'day' | 'range'; from: number; to: number; positions: Point[]; drives: Drive[]; charges: Charge[]; chargePoints: ChargePoint[] }
   | { kind: 'map'; from: number; to: number; positions: Pick<Point, 'time' | 'lat' | 'lon' | 'driveId'>[] };
 
@@ -138,7 +149,7 @@ export interface DataMap {
   vehicles: { vehicles: Vehicle[] };
   overview: OverviewData;
   drives: PageInfo & { drives: DriveHistoryRow[]; next?: {before: number; id: number} };
-  drive: { drive: Drive; positions: Point[] };
+  drive: { drive: DriveDetail; positions: Point[] };
   charges: { charges: Charge[] };
   charge: {
     charge: Charge & Pick<Point,'lat'|'lon'> & {
