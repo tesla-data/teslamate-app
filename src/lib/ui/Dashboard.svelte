@@ -4,6 +4,7 @@
   import Metrics from './Metrics.svelte';
   import StateHistory from './StateHistory.svelte';
   import {fmt,updatedAt,minutes,nav,type DashboardResult} from './format.ts';
+  import type { PlotPoint } from '$lib/timeline.ts';
   import type { Vehicle } from '$lib/types.ts';
   import {estimatedFullRange} from '$lib/range.ts';
   export let data: DashboardResult;
@@ -13,6 +14,16 @@
   let copyFeedback: {vin: string; message: string} | undefined;
   $: model = vehicle?.model && /^[3SXY]$/i.test(vehicle.model) ? 'Model ' + vehicle.model.toUpperCase() : vehicle?.model;
   const states: Record<string,string> = {online:'在线',asleep:'休眠',offline:'离线',charging:'充电中',driving:'行驶中',suspended:'暂停记录',updating:'更新中'};
+
+  // Battery trend timestamps represent the database's UTC day buckets.
+  const batteryDate = (time: number) => new Date(time).toLocaleDateString('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'});
+  function batterySampleReadout(ratedWhPerKm: number | null | undefined) {
+    return (point: PlotPoint, capacity: number, measurement: string) => {
+      const mileage = point.odometer == null ? '—' : `${fmt(Math.round(point.odometer))} km`;
+      const range = ratedWhPerKm != null && ratedWhPerKm > 0 ? `${fmt(capacity * 1000 / ratedWhPerKm)} km` : '—';
+      return `${batteryDate(point.time)} · ${mileage} · ${measurement} · ${range}`;
+    };
+  }
 
   async function copyVin(vin: string, button: HTMLButtonElement) {
     let copied = false;
@@ -93,13 +104,15 @@
     <div class="tm-columns"><section class="tm-hero"><small>估算电池健康度</small><h2>{fmt(data.health)}<span style="font-size:.44em"> %</span></h2>
     <small>{data.health == null ? '充电记录不足，暂无法估算' : '当前可用容量相对于历史参考容量'}</small></section>
     <section class="tm-panel"><h2>容量估算</h2><Metrics items={[['当前可用',fmt(data.current),'kWh'],['历史参考',fmt(data.reference),'kWh']]}/>
+      <p class="tm-msg">额定能耗 {vehicle?.ratedWhPerKm == null ? '—' : fmt(vehicle.ratedWhPerKm) + ' Wh/km'}</p>
       <p class="tm-msg">有效充电样本 {fmt(data.samples)} 次{data.lastSample != null ? ' · '+updatedAt(data.lastSample) : ''}</p>
       {#if data.range != null}<p class="tm-msg">满电预估续航 {fmt(data.range)} km</p>{/if}
     </section></div>
     <section class="tm-panel"><div class="tm-section-head"><h2>容量变化</h2><button class="tm-btn" aria-pressed={mileage} on:click={()=>mileage=!mileage}>{mileage?'按里程 · 切换至日期':'按日期 · 切换至里程'}</button></div>
       {#if !data.trend?.length}<div class="tm-empty">暂无容量历史记录</div>
-      {:else if mileage}<Chart points={data.trend} series={[{key:'capacity',label:'估算可用容量',unit:'kWh'}]} xKey="odometer" xUnit="km" compress={false}/>
-      {:else}<Chart points={data.trend} series={[{key:'capacity',label:'估算可用容量',unit:'kWh'}]} compress={false}/>{/if}
+      {:else}<Chart points={data.trend} series={[{key:'capacity',label:'估算可用容量',unit:'kWh'}]}
+        xKey={mileage?'odometer':'time'} xUnit="km" compress={false} showMetricButtons={false} formatTime={batteryDate}
+        formatSample={batterySampleReadout(vehicle?.ratedWhPerKm)}/>{/if}
     </section>
   </div>
 {:else if data.action === 'stats'}
