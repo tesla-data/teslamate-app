@@ -6,7 +6,7 @@
   export let labels: Record<string, string>;
   const colors: Record<string, string> = {
     online: '#526fc0', asleep: '#14846f', offline: '#697880',
-    driving: '#078dc2', charging: '#79a12d', updating: '#bc762f', suspended: '#946cb3'
+    driving: '#7542c7', charging: '#79a12d', updating: '#bc762f', suspended: '#946cb3'
   };
   const label = (state: string) => state ? labels[state] || state : '无记录';
   const color = (state: string) => colors[state] || '#386052';
