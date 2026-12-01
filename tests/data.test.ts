@@ -118,15 +118,30 @@ test('charging history queries completed records by their exact ending time and 
   assert.match(requests[1].rawSql, /\(end_date, id\) > \(timestamp 'epoch' \+ interval '2000001 microseconds', 51\)/);
 });
 
-test('charging detail returns the start and end rated range from the session', async () => {
+test('charging detail returns rated range endpoints and average outside temperature from the session', async () => {
   const {source, requests} = fixture({charge: [
     {id: 12, start: 1000, end: 2000, mode: 'dc', startSoc: 22, endSoc: 75,
-      startRatedRange: '125.4', endRatedRange: '412.6'}
+      startRatedRange: '125.4', endRatedRange: '412.6', averageOutsideTemperature: '-2.5'}
   ]});
   const {charge} = await queryData('charge', {car: 7, id: 12}, source);
   assert.deepEqual([charge.startRatedRange, charge.endRatedRange], [125.4, 412.6]);
+  assert.equal(charge.averageOutsideTemperature, -2.5);
+  assert.match(requests[0].rawSql, /cp\.outside_temp_avg AS "averageOutsideTemperature"/);
   assert.match(requests[0].rawSql, /cp\.start_rated_range_km AS "startRatedRange", cp\.end_rated_range_km AS "endRatedRange"/);
   assert.match(requests[0].rawSql, /car_id = 7 AND end_date IS NOT NULL AND id = 12/);
+});
+
+test('charge curves include each sample’s temperature, rated range, added energy and heater state', async () => {
+  const {source, requests} = fixture({charge:[{id:12,start:1000,end:2000,mode:'dc'}],points:[
+    {time:1000,chargeId:12,power:50,soc:22,temperature:'-1.2',ratedRange:'98.4',energyAdded:'0.04',heating:'1'},
+    {time:2000,chargeId:12,power:0,soc:75,temperature:null,ratedRange:310,energyAdded:32.2,heating:0}
+  ]});
+  const {points} = await queryData('charge', {car:7,id:12}, source);
+  assert.deepEqual(points.map(({temperature,ratedRange,energyAdded,heating})=>[temperature,ratedRange,energyAdded,heating]),
+    [[-1.2,98.4,0.04,true],[null,310,32.2,false]]);
+  assert.match(requests[1].rawSql, /c\.outside_temp AS temperature, c\.rated_battery_range_km AS "ratedRange"/);
+  assert.match(requests[1].rawSql, /c\.charge_energy_added AS "energyAdded"/);
+  assert.match(requests[1].rawSql, /CASE WHEN c\.battery_heater_on OR c\.battery_heater THEN 1 ELSE 0 END AS heating/);
 });
 
 test('updates include version usage and health based on charges before each update', async () => {

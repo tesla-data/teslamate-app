@@ -49,7 +49,8 @@ export function chargeRows(car: number, condition: string, extraColumns = '') {
 
 export function chargeDetail(car: number, id: number) {
   return chargeRows(car, `id = ${id}`, `,
-    cp.start_rated_range_km AS "startRatedRange", cp.end_rated_range_km AS "endRatedRange"`);
+    cp.start_rated_range_km AS "startRatedRange", cp.end_rated_range_km AS "endRatedRange",
+    cp.outside_temp_avg AS "averageOutsideTemperature"`);
 }
 
 const afterSession = (cursor: SessionCursor) =>
@@ -97,7 +98,9 @@ function sampled(sql: string, budget: number) {
 
 export function chargePoints(car: number, selection: Selection) {
   return sampled(`SELECT ${millis('c.date')} AS time, cp.id AS "chargeId", c.charger_power AS power,
-    c.battery_level AS soc, c.charger_voltage AS voltage, c.charger_actual_current AS current
+    c.battery_level AS soc, c.charger_voltage AS voltage, c.charger_actual_current AS current,
+    c.outside_temp AS temperature, c.rated_battery_range_km AS "ratedRange",
+    c.charge_energy_added AS "energyAdded", CASE WHEN c.battery_heater_on OR c.battery_heater THEN 1 ELSE 0 END AS heating
     FROM charging_processes cp JOIN charges c ON c.charging_process_id = cp.id
     WHERE cp.car_id = ${car} AND ${'id' in selection ? 'cp.id = ' + selection.id : between('c.date', selection.from, selection.to)}`, 10000);
 }

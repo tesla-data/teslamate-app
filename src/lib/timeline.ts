@@ -13,11 +13,11 @@ export type ChartSeries<Sample extends ChartSample> = {
   label: string;
   unit?: string;
 };
-export type PlotPoint = ChartSample & { x: number; gap: boolean; gapDuration: number };
+export type PlotPoint<Sample extends ChartSample = ChartSample> = Sample & { x: number; gap: boolean; gapDuration: number };
 
 export const valid = (v: unknown) => v != null && v !== '' && Number.isFinite(Number(v));
 
-export function timeline(points: readonly ChartSample[], compress = true): PlotPoint[] {
+export function timeline<Sample extends ChartSample>(points: readonly Sample[], compress = true): PlotPoint<Sample>[] {
   const rows = points.filter(p => valid(p.time)).slice().sort((a,b)=>a.time-b.time);
   const deltas = rows.slice(1).map((p,i)=>p.time-rows[i].time).filter(d=>d>0).sort((a,b)=>a-b);
   const step = deltas[Math.floor((deltas.length-1)/2)] || 1000;

@@ -1,4 +1,5 @@
 <script lang="ts" generics="Sample extends ChartSample">
+  import type { Snippet } from 'svelte';
   import type { ChartSample, ChartSeries, PlotPoint } from './timeline.ts';
   import {timeline, linePath, valid} from './timeline.ts';
   export let points: readonly Sample[] = [];
@@ -8,7 +9,8 @@
   export let xKey: keyof ChartSample & keyof NoInfer<Sample> = 'time';
   export let xUnit = '';
   export let formatTime = (ts: number)=>new Date(Number(ts)).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-  export let formatSample: ((point: PlotPoint, value: number, measurement: string) => string) | undefined = undefined;
+  export let formatSample: ((point: PlotPoint<Sample>, value: number | null, measurement: string) => string) | undefined = undefined;
+  export let sampleIndicator: Snippet<[PlotPoint<Sample>]> | undefined = undefined;
   let active: number | null = null;
   let selected = '';
   $: metric = series.find(s=>s.key === selected) || series[0];
@@ -42,7 +44,7 @@
   $: focusedValue = focus && metric && valid(focus[metric.key]) ? Number(focus[metric.key]) : null;
   $: focusedTime = focus ? formatTime(focus.time) : '';
   $: measurement = `${focusedValue?.toLocaleString('zh-CN',{maximumFractionDigits:2}) ?? '无数据'} ${metric?.unit || ''}`;
-  $: sampleReadout = focus && focusedValue !== null && formatSample
+  $: sampleReadout = focus && formatSample
     ? formatSample(focus, focusedValue, measurement) : `${focusedTime} · ${measurement}`;
 </script>
 <div class="telemetry">
@@ -52,7 +54,7 @@
   </div>
   {/if}
   {#if path}
-  <div class="readout">{#if focus}{sampleReadout}{:else}{low.toLocaleString('zh-CN',{maximumFractionDigits:1})} – {high.toLocaleString('zh-CN',{maximumFractionDigits:1})} {metric.unit || ''}{/if}</div>
+  <div class="readout">{#if focus}{sampleReadout}{@render sampleIndicator?.(focus)}{:else}{low.toLocaleString('zh-CN',{maximumFractionDigits:1})} – {high.toLocaleString('zh-CN',{maximumFractionDigits:1})} {metric.unit || ''}{/if}</div>
   <svg class="plot" viewBox="0 0 600 160" preserveAspectRatio="none" role="slider" aria-label={metric.label} aria-valuemin="0" aria-valuemax={rows.length-1} aria-valuenow={active??0} aria-valuetext={focus ? (formatSample ? sampleReadout : focusedTime) : '选择采样点'} tabindex="0" on:keydown={key} on:pointermove={inspect} on:pointerdown={inspect}>
     {#each [15,80,145] as at}<line x1="0" x2="600" y1={at} y2={at} class="grid"/>{/each}
     {#each rows.filter(r=>r.gap) as r}<line x1={x(r)-1} x2={x(r)-1} y1="10" y2="150" class="break"><title>无数据 {Math.round(r.gapDuration/60000)} 分钟 · {formatTime(r.time)}</title></line>{/each}

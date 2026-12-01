@@ -60,6 +60,10 @@ export interface ChargePoint extends ChartPoint {
   power: number | null;
   soc: number | null;
   voltage: number | null;
+  temperature?: number | null;
+  ratedRange?: number | null;
+  energyAdded?: number | null;
+  heating?: boolean;
   current: number | null;
 }
 export interface TripData {
@@ -129,7 +133,10 @@ export interface DataMap {
   drives: PageInfo & { drives: Drive[] };
   drive: { drive: Drive; positions: Point[] };
   charges: { charges: Charge[] };
-  charge: { charge: Charge & { startRatedRange: number | null; endRatedRange: number | null }; points: ChargePoint[] };
+  charge: {
+    charge: Charge & { startRatedRange: number | null; endRatedRange: number | null; averageOutsideTemperature: number | null };
+    points: ChargePoint[];
+  };
   positions: { positions: Point[] };
   trip: TripData;
   battery: BatteryData;

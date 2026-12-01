@@ -5,6 +5,7 @@
     overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     route:'M5 18h11a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h7 M16 2l3 2-3 2 M4 16l-2 2 2 2',
     bolt:'M13 2 4 14h7l-1 8 10-13h-7z',
+    heat:'M5 20c-4-6 4-10 0-16 M12 20c-4-6 4-10 0-16 M19 20c-4-6 4-10 0-16',
     battery:'M3 6h16v12H3z M22 10v4 M6 9v6 M10 9v6 M14 9v6',
     chart:'M3 3v18h18 M6 15l4-5 4 2 6-8',
     updates:'M3 11a9 9 0 1 1 3 8 M3 4v7h7 M12 7v5l3 2',

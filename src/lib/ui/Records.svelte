@@ -2,7 +2,7 @@
   import {tick} from 'svelte';
   import TripView from './TripView.svelte';
   import ShareForm from './ShareForm.svelte';
-  import Chart from '$lib/Chart.svelte';
+  import ChargeCurve from './ChargeCurve.svelte';
   import Metrics from './Metrics.svelte';
   import Icon from './Icon.svelte';
   import {fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult,type Profile} from './format.ts';
@@ -25,7 +25,6 @@
   $: rows = data.action === 'drives' ? data.drives : data.charges;
   $: syncRecordScroll(id);
   const modeKeys = ['ac','dc','unknown'] as const;
-  const chargeSeries = [{key:'power',label:'充电功率',unit:'kW'},{key:'soc',label:'电量',unit:'%'}] as const;
 
   function openRecord(record: number, row: HTMLButtonElement) {
     listPosition = {data, row, top:row.getBoundingClientRect().top};
@@ -90,13 +89,14 @@
       {#key detail.drive.id}<ShareForm {connection} {car} drive={detail.drive}/>{/key}
     {:else if detail?.action === 'charge'}
       {@const charge = detail.charge}
-      <section class="tm-panel"><h2>{charge.address || '充电详情'}{#if charge.mode==='dc'}{@render dcBolt()}{/if}</h2><p class="tm-msg">{when(charge.start)} — {when(charge.end)}</p>
+      <section class="tm-panel"><h2>{charge.address || '充电详情'}{#if charge.mode==='dc'}{@render dcBolt()}{/if}</h2>
+      <p class="tm-msg">{when(charge.start)} — {when(charge.end)}{#if charge.averageOutsideTemperature != null}{` · ${fmt(charge.averageOutsideTemperature)} °C`}{/if}</p>
       <Metrics items={[
         ['充入电量',fmt(charge.energy),'kWh'],['时长',minutes(charge.duration)],
         ['电量',chargeRange(charge.startSoc,charge.endSoc,'%')],
         ['表显里程',chargeRange(charge.startRatedRange,charge.endRatedRange,'km')]
       ]}/></section>
-      <section class="tm-panel"><h2>充电曲线</h2>{#if detail.points?.length}<Chart points={detail.points} series={chargeSeries}/>{:else}<div class="tm-empty">没有充电采样记录</div>{/if}</section>
+      <ChargeCurve points={detail.points ?? []}/>
     {:else}<section class="tm-panel"><h2>{driving?'行程详情':'充电详情'}</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
   </div>
 </div>

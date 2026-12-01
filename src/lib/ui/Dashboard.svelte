@@ -20,9 +20,9 @@
   // Battery trend timestamps represent the database's UTC day buckets.
   const batteryDate = (time: number) => new Date(time).toLocaleDateString('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'});
   function batterySampleReadout(ratedWhPerKm: number | null | undefined) {
-    return (point: PlotPoint, capacity: number, measurement: string) => {
+    return (point: PlotPoint, capacity: number | null, measurement: string) => {
       const mileage = point.odometer == null ? '—' : `${fmt(Math.round(point.odometer))} km`;
-      const range = ratedWhPerKm != null && ratedWhPerKm > 0 ? `${fmt(capacity * 1000 / ratedWhPerKm)} km` : '—';
+      const range = capacity != null && ratedWhPerKm != null && ratedWhPerKm > 0 ? `${fmt(capacity * 1000 / ratedWhPerKm)} km` : '—';
       return `${batteryDate(point.time)} · ${mileage} · ${measurement} · ${range}`;
     };
   }

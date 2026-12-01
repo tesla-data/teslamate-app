@@ -48,13 +48,15 @@ const driveTelemetry = projection({
 });
 const chargePoint = projection({
   time: number, chargeId: number, power: nullableNumber, soc: nullableNumber,
-  current: nullableNumber, voltage: nullableNumber
+  current: nullableNumber, voltage: nullableNumber, temperature: nullableNumber, ratedRange: nullableNumber,
+  energyAdded: nullableNumber, heating: value => nullableNumber(value) === 1
 });
 export const projections = {
   vehicles: projection({ id: number, name: text, model: nullableText, ratedWhPerKm: nullableNumber }),
   overview, latest: projection({ efficiency: nullableNumber, soc: nullableNumber, range: nullableNumber }), drives: drive, drive, charges: charge,
   charge: (row: GrafanaRow) => ({ ...charge(row),
-    startRatedRange: nullableNumber(row.startRatedRange), endRatedRange: nullableNumber(row.endRatedRange) }),
+    startRatedRange: nullableNumber(row.startRatedRange), endRatedRange: nullableNumber(row.endRatedRange),
+    averageOutsideTemperature: nullableNumber(row.averageOutsideTemperature) }),
   stateHistory: projection({ state: text, start: number, end: number }),
   chargeDelta: (row: GrafanaRow) => ({...charge(row), endMicros:number(row.endMicros)}),
   positions: (row: GrafanaRow) => 'speed' in row ? { ...mapPoint(row), ...driveTelemetry(row) } : mapPoint(row),

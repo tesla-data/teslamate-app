@@ -1,6 +1,7 @@
 <script lang="ts">
   import TrackMap from '$lib/TrackMap.svelte';
   import Chart from '$lib/Chart.svelte';
+  import ChargeCurve from './ChargeCurve.svelte';
   import Metrics from './Metrics.svelte';
   import {fmt,when,minutes} from './format.ts';
   import './ui.css';
@@ -17,7 +18,6 @@
   $: positions = active ? (data.positions || []).filter(p => p.driveId === active.id || (p.time >= active.start && p.time <= active.end)) : (data.positions || []);
   $: chargePoints = (data.chargePoints || []).filter(p => p.chargeId === charge?.id);
   const driveSeries = [{key:'speed',label:'速度',unit:'km/h'},{key:'power',label:'功率',unit:'kW'},{key:'soc',label:'电量',unit:'%'}] as const;
-  const chargeSeries = [{key:'power',label:'充电功率',unit:'kW'},{key:'soc',label:'电量',unit:'%'}] as const;
 </script>
 <div class="tm-stack">
   {#if !mapOnly && drives.length}
@@ -45,7 +45,7 @@
     <section class="tm-panel"><h2>行驶轨迹</h2>{#if positions.length}<TrackMap {positions}/>{:else}<div class="tm-empty">这个时段没有位置记录</div>{/if}</section>
     {#if !mapOnly && positions.length}<section class="tm-panel"><h2>驾驶曲线</h2><Chart points={positions} series={driveSeries}/></section>{/if}
   {:else}
-    <section class="tm-panel"><h2>充电曲线</h2>{#if chargePoints.length}<Chart points={chargePoints} series={chargeSeries}/>{:else}<div class="tm-empty">没有充电采样记录</div>{/if}</section>
+    <ChargeCurve points={chargePoints}/>
   {/if}
 </div>
 
