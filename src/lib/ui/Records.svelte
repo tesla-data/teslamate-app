@@ -114,12 +114,15 @@
 
 <style>
   .dc-bolt {display:inline-flex;align-items:center;height:1lh;vertical-align:top;margin-inline-start:.3em;color:var(--accent)}
+  .charge-summary {container:charge-summary / inline-size}
+  .charge-summary :global(.tm-metrics) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .charge-summary :global(.tm-metric) {padding:11px 9px;overflow-wrap:anywhere}
+  .charge-summary :global(.tm-metric strong) {font-size:clamp(18px,4.5cqi,28px)}
+  @container charge-summary (min-width:645px) {
+    .charge-summary :global(.tm-metrics) {grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
   @media(min-width:761px) {
     .tm-detail {position:sticky;top:16px;min-width:0;max-height:calc(100dvh - 72px);overflow:auto}
-  }
-  @media(max-width:760px) {
-    .charge-summary :global(.tm-metrics) {grid-template-columns:repeat(2,minmax(0,1fr))}
-    .charge-summary :global(.tm-metric) {padding:11px 9px;overflow-wrap:anywhere}
   }
 </style>
 
