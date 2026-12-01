@@ -134,7 +134,11 @@ export interface DataMap {
   drive: { drive: Drive; positions: Point[] };
   charges: { charges: Charge[] };
   charge: {
-    charge: Charge & { startRatedRange: number | null; endRatedRange: number | null; averageOutsideTemperature: number | null };
+    charge: Charge & Pick<Point,'lat'|'lon'> & {
+      startRatedRange: number | null;
+      endRatedRange: number | null;
+      averageOutsideTemperature: number | null;
+    };
     points: ChargePoint[];
   };
   positions: { positions: Point[] };

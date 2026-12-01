@@ -1,21 +1,28 @@
 <script lang="ts">
   import type { Point } from './types.ts';
+  type Coordinates = Pick<Point,'lat'|'lon'>;
   type Projected = {x:number; y:number; id:Point['driveId']; time:number};
   export let positions: readonly Point[] = [];
+  export let marker: Coordinates & {icon:string; label:string; grayscale?:boolean} | undefined = undefined;
   const width=800,height=350, tile=256;
   let offset=0, dx=0,dy=0;
   let dragging: {x:number; y:number; dx:number; dy:number} | null = null;
   let svg: SVGSVGElement;
+  function projectLocation({lat,lon}: Coordinates) {
+    if(lat==null || lon==null || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon)) || Math.abs(lat)>90 || Math.abs(lon)>180) return null;
+    const rad=Math.min(85.0511,Math.max(-85.0511,lat))*Math.PI/180;
+    return {x:(Number(lon)+180)/360,y:(1-Math.asinh(Math.tan(rad))/Math.PI)/2};
+  }
   function project(points: readonly Point[]): Projected[]{
     const result: Projected[]=[];
     let previous: number | undefined;
     for(const p of points || []){
-      if(p.lat==null || p.lon==null || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lon)) || Math.abs(p.lat)>90 || Math.abs(p.lon)>180)continue;
-      let x=(Number(p.lon)+180)/360;
+      const location=projectLocation(p);
+      if(!location)continue;
+      let {x}=location;
       if(previous!=null)x+=Math.round(previous-x);
       previous=x;
-      const rad=Math.min(85.0511,Math.max(-85.0511,p.lat))*Math.PI/180;
-      result.push({x,y:(1-Math.asinh(Math.tan(rad))/Math.PI)/2,id:p.driveId,time:p.time});
+      result.push({x,y:location.y,id:p.driveId,time:p.time});
     }
     return result;
   }
@@ -27,8 +34,9 @@
   }
   function reset(){offset=0;dx=0;dy=0;}
   $: projected=project(positions);
-  $: {projected;reset();}
-  $: box=bounds(projected);
+  $: markerPosition=marker ? projectLocation(marker) : null;
+  $: {projected;markerPosition;reset();}
+  $: box=markerPosition ? {...markerPosition,zoom:16} : bounds(projected);
   $: z=Math.max(1,Math.min(19,box.zoom+offset));
   $: size=tile*2**z;
   $: left=box.x*size-width/2-dx;
@@ -58,18 +66,25 @@
   function down(e:PointerEvent){svg.setPointerCapture(e.pointerId);dragging={x:e.clientX,y:e.clientY,dx,dy};}
   function move(e:PointerEvent){if(!dragging)return;const b=svg.getBoundingClientRect();dx=dragging.dx+(e.clientX-dragging.x)*width/b.width;dy=dragging.dy+(e.clientY-dragging.y)*height/b.height;}
 </script>
-{#if projected.length}
+{#if markerPosition || projected.length}
 <div class="map">
-<svg bind:this={svg} viewBox="0 0 800 350" role="img" aria-label="行程轨迹地图" on:pointerdown={down} on:pointermove={move} on:pointerup={()=>dragging=null} on:pointercancel={()=>dragging=null}>
+<svg bind:this={svg} viewBox="0 0 800 350" role="img" aria-label={marker?.label ?? '行程轨迹地图'} on:pointerdown={down} on:pointermove={move} on:pointerup={()=>dragging=null} on:pointercancel={()=>dragging=null}>
   {#each tiles(z,left,top) as t (t.url + ':' + t.x)}<image href={t.url} x={t.x} y={t.y} width="256" height="256"/>{/each}
-  <path d={svgPath(projected,size,left,top)} fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d={svgPath(projected,size,left,top)} fill="none" stroke="#107761" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  {#each [projected[0],projected[projected.length-1]] as p,i}<circle cx={p.x*size-left} cy={p.y*size-top} r="5.5" fill={i?'#bc542d':'#08795f'} stroke="white" stroke-width="2"><title>{i?'终点':'起点'}</title></circle>{/each}
+  {#if projected.length}
+    <path d={svgPath(projected,size,left,top)} fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d={svgPath(projected,size,left,top)} fill="none" stroke="#107761" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    {#each [projected[0],projected[projected.length-1]] as p,i}<circle cx={p.x*size-left} cy={p.y*size-top} r="5.5" fill={i?'#bc542d':'#08795f'} stroke="white" stroke-width="2"><title>{i?'终点':'起点'}</title></circle>{/each}
+  {/if}
 </svg>
-<div class="controls"><button aria-label="放大地图" on:click={()=>zoom(1)}>＋</button><button aria-label="缩小地图" on:click={()=>zoom(-1)}>−</button><button on:click={reset}>全程</button></div>
+{#if marker && markerPosition}
+  <img class="marker" class:grayscale={marker.grayscale} src={marker.icon} alt=""
+    style:left={((markerPosition.x*size-left)/width*100)+'%'} style:top={((markerPosition.y*size-top)/height*100)+'%'}/>
+{/if}
+<div class="controls"><button aria-label="放大地图" on:click={()=>zoom(1)}>＋</button><button aria-label="缩小地图" on:click={()=>zoom(-1)}>−</button><button on:click={reset}>{marker?'复位':'全程'}</button></div>
 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
 </div>
 {:else}<div class="empty">暂无位置数据</div>{/if}
 <style>
+.marker{position:absolute;width:18px;height:auto;transform:translate(-50%,-94%);pointer-events:none}.marker.grayscale{filter:grayscale(1)}
 .map{position:relative;overflow:hidden;border-radius:10px;background:#dfe9e4}.map svg{width:100%;height:auto;display:block;touch-action:none;cursor:grab}.map svg:active{cursor:grabbing}.controls{position:absolute;top:9px;right:9px;display:flex;gap:2px}.controls button,.map a{background:#fff;color:#23463c;border:0}.controls button{font:inherit;font-size:13px;min-width:29px;padding:5px;cursor:pointer;border-radius:3px}.map a{position:absolute;bottom:0;right:0;font:10px sans-serif;padding:3px}.empty{padding:1.5rem;color:var(--muted,#747975)}:global([data-theme=dark]) .map image{filter:invert(.91) hue-rotate(173deg) saturate(.6)}
 </style>

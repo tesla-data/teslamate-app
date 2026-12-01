@@ -118,14 +118,16 @@ test('charging history queries completed records by their exact ending time and 
   assert.match(requests[1].rawSql, /\(end_date, id\) > \(timestamp 'epoch' \+ interval '2000001 microseconds', 51\)/);
 });
 
-test('charging detail returns rated range endpoints and average outside temperature from the session', async () => {
+test('charging detail returns rated range endpoints, temperature and the recorded position', async () => {
   const {source, requests} = fixture({charge: [
     {id: 12, start: 1000, end: 2000, mode: 'dc', startSoc: 22, endSoc: 75,
-      startRatedRange: '125.4', endRatedRange: '412.6', averageOutsideTemperature: '-2.5'}
+      startRatedRange: '125.4', endRatedRange: '412.6', averageOutsideTemperature: '-2.5', lat:'31.234', lon:'121.567'}
   ]});
   const {charge} = await queryData('charge', {car: 7, id: 12}, source);
   assert.deepEqual([charge.startRatedRange, charge.endRatedRange], [125.4, 412.6]);
   assert.equal(charge.averageOutsideTemperature, -2.5);
+  assert.deepEqual([charge.lat, charge.lon], [31.234, 121.567]);
+  assert.match(requests[0].rawSql, /LEFT JOIN positions p ON p\.id = cp\.position_id/);
   assert.match(requests[0].rawSql, /cp\.outside_temp_avg AS "averageOutsideTemperature"/);
   assert.match(requests[0].rawSql, /cp\.start_rated_range_km AS "startRatedRange", cp\.end_rated_range_km AS "endRatedRange"/);
   assert.match(requests[0].rawSql, /car_id = 7 AND end_date IS NOT NULL AND id = 12/);

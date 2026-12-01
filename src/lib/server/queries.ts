@@ -37,20 +37,22 @@ function chargerMode() {
   ) charger ON true`;
 }
 
-export function chargeRows(car: number, condition: string, extraColumns = '') {
+export function chargeRows(car: number, condition: string, extraColumns = '', extraJoins = '') {
   return `SELECT cp.id, ${millis('cp.start_date')} AS start, ${millis('cp.end_date')} AS "end",
     cp.charge_energy_added AS energy, cp.charge_energy_used AS "meterEnergy", cp.cost,
     cp.duration_min AS duration, cp.start_battery_level AS "startSoc", cp.end_battery_level AS "endSoc"${extraColumns},
     coalesce(g.name, a.name, a.road, a.city) AS address, coalesce(charger.mode,'unknown') AS mode
     FROM (SELECT * FROM charging_processes WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}) cp
     LEFT JOIN geofences g ON g.id = cp.geofence_id LEFT JOIN addresses a ON a.id = cp.address_id
+    ${extraJoins}
     ${chargerMode()} ORDER BY cp.start_date DESC, cp.id DESC`;
 }
 
 export function chargeDetail(car: number, id: number) {
   return chargeRows(car, `id = ${id}`, `,
     cp.start_rated_range_km AS "startRatedRange", cp.end_rated_range_km AS "endRatedRange",
-    cp.outside_temp_avg AS "averageOutsideTemperature"`);
+    cp.outside_temp_avg AS "averageOutsideTemperature", p.latitude AS lat, p.longitude AS lon`,
+    `LEFT JOIN positions p ON p.id = cp.position_id`);
 }
 
 const afterSession = (cursor: SessionCursor) =>
