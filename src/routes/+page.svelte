@@ -21,10 +21,11 @@
   let data: PageResult | null = null, detail: DetailResult | null = null;
   let ready=false, connecting=false, loading=false, detailBusy=false;
   let loadingMore=false, loadMoreError='';
-  let error='', connectionError='', detailError='', shareOpen=false;
+  let error='', connectionError='', detailError='';
   let chargeRange: ChargeRange = 'all';
   let mobileNavOpen=false;
   let mobileNav: HTMLDivElement, mobileNavToggle: HTMLButtonElement;
+  let pageHeading: HTMLDivElement;
   let start='', end='';
   let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
   const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
@@ -33,6 +34,7 @@
   $: vehicle = vehicles.find(v=>Number(v.id)===Number(car));
   $: isSettings = !connection || view==='settings';
   $: title = isSettings ? '实例设置' : nav.find(n=>n[0]===view)?.[1] || '车辆概览';
+  $: driveSelected = view==='drives' && id!==null;
 
   function save() {
     localStorage.setItem(profileKey,JSON.stringify(profiles));
@@ -70,7 +72,7 @@
     mobileNavOpen=false;
     view=tab; id=record;
     if(tabChanged || force) {
-      page=1; shareOpen=false; defaults(); refresh();
+      page=1; defaults(); refresh();
     } else if(recordChanged) loadDetail();
   }
   function closeMobileNav() {
@@ -131,7 +133,7 @@
       vehicles=found;car=selected ?? null;
       remember({...next,vehicles:found,car:selected});
       if (restored) {
-        if (changed) {resetRecord();page=1;shareOpen=false;refresh()}
+        if (changed) {resetRecord();page=1;refresh()}
       } else {
         if (goHome) history.replaceState(history.state,'','#overview');
         route(true);
@@ -158,7 +160,7 @@
     if (!connection || car===value) return;
     car=value;
     remember({...connection,car});
-    resetRecord();page=1;shareOpen=false;refresh();
+    resetRecord();page=1;refresh();
   }
   async function loadDetail() {
     detailController?.abort();detail=null;detailError='';detailBusy=false;
@@ -252,9 +254,11 @@
         {#if connection}<button class="tm-icon-button" aria-label="刷新数据" title="刷新数据" disabled={loading || connecting} on:click={()=>view==='settings' && connection?connect(connection,false):refresh()}><Icon name="refresh" size={17}/></button>{/if}
       </div>
     </header>
-    <div class="tm-content">
-      <div class="tm-heading"><h1>{title}</h1>
-      {#if !isSettings && view==='drives'}<button class="tm-btn" on:click={()=>shareOpen=!shareOpen} aria-expanded={shareOpen}><Icon name="share" size={16}/>{shareOpen?'收起分享':'分享行程'}</button>{/if}</div>
+    <div class="tm-content" class:drive-selected={driveSelected}>
+      <div class="tm-heading" bind:this={pageHeading}><h1>{title}</h1>
+      {#if view==='drives' && connection && car!==null && detail?.action==='drive' && detail.drive.id===id}
+        {#key detail.drive.id}<ShareForm {connection} {car} drive={detail.drive}/>{/key}
+      {/if}</div>
       {#if connectionError}<div class="tm-panel" role="alert"><p class="tm-msg error">{connectionError}</p></div>{/if}
       {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{data?.action==='overview' ? '刷新失败，当前显示上次获取的数据。' : ''}{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
       {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
@@ -273,11 +277,10 @@
           </form>
         {/if}
         <div class="tm-stack">
-          {#if view==='drives' && shareOpen}<ShareForm {connection} {car} drive={detail?.action==='drive' ? detail.drive : null}/>{/if}
           {#if loading && !data}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
             {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电记录' : '记录'}。</p>{/if}
-            {#if records}<Records data={records} {detail} {detailBusy} {detailError} {id} {connection} {car} {selectRecord} {changePage} {loadingMore} {loadMoreError} {loadMoreDrives} retryDetail={loadDetail}/>
+            {#if records}<Records data={records} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {changePage} {loadingMore} {loadMoreError} {loadMoreDrives} retryDetail={loadDetail}/>
             {:else if data.action!=='drives' && data.action!=='charges'}
               <Dashboard {data} {vehicle} {showFullVin}
                 currentOdometer={data.action==='updates' ? loadOverview(connection.id,car)?.odometer ?? null : null}/>
@@ -288,4 +291,11 @@
     </div>
   </main>
 </div>
+
+<style>
+  @media(min-width:761px) {
+    .drive-selected {--record-detail-top:64px}
+    .drive-selected .tm-heading {position:sticky;top:0;z-index:2;background:var(--bg)}
+  }
+</style>
 

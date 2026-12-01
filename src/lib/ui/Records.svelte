@@ -2,20 +2,18 @@
   import {tick} from 'svelte';
   import TripView from './TripView.svelte';
   import TrackMap from '$lib/TrackMap.svelte';
-  import ShareForm from './ShareForm.svelte';
   import ChargeCurve from './ChargeCurve.svelte';
   import chargePin from './charge-pin.svg';
   import Metrics from './Metrics.svelte';
   import Icon from './Icon.svelte';
   import type {DriveHistoryRow} from '$lib/types.ts';
-  import {fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult,type Profile} from './format.ts';
+  import {fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
   export let data: ListResult;
   export let detail: DetailResult | null;
   export let detailError: string;
   export let detailBusy: boolean;
   export let id: number | null;
-  export let connection: Profile;
-  export let car: number;
+  export let pageHeading: HTMLDivElement;
   export let selectRecord: (id: number | null) => void;
   export let changePage: (page: number) => void;
   export let loadingMore: boolean;
@@ -67,7 +65,8 @@
       if (record !== null) detailPane.scrollTop = 0;
     } else if (record !== null) {
       backButton?.focus({preventScroll:true});
-      window.scrollTo(0, window.scrollY + detailPane.getBoundingClientRect().top - 12);
+      const top = driving ? pageHeading : detailPane;
+      window.scrollTo(0, window.scrollY + top.getBoundingClientRect().top - 12);
     } else if (position?.row.isConnected && (driving || position.data === data)) {
       position.row.focus({preventScroll:true});
       window.scrollTo(0, window.scrollY + position.row.getBoundingClientRect().top - position.top);
@@ -135,7 +134,6 @@
     {:else if detailBusy}<section class="tm-panel" role="status">读取详情中…</section>
     {:else if detail?.action === 'drive'}
       <TripView data={detail}/>
-      {#key detail.drive.id}<ShareForm {connection} {car} drive={detail.drive}/>{/key}
     {:else if detail?.action === 'charge'}
       {@const charge = detail.charge}
       {@const averagePower = charge.energy != null && charge.duration != null && charge.duration > 0
@@ -172,7 +170,7 @@
     .charge-summary :global(.tm-metrics) {grid-template-columns:repeat(3,minmax(0,1fr))}
   }
   @media(min-width:761px) {
-    .tm-detail {position:sticky;top:16px;min-width:0;max-height:calc(100dvh - 72px);overflow:auto}
+    .tm-detail {position:sticky;top:var(--record-detail-top,16px);min-width:0;max-height:calc(100dvh - max(72px,var(--record-detail-top,16px) + 16px));overflow:auto}
   }
 </style>
 
