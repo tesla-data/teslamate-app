@@ -1,5 +1,5 @@
 import { DataError, runQueries } from './grafana.ts';
-import { historicalBatteryHealth, summarizeBattery } from './battery.ts';
+import { historicalBatteryEstimates, summarizeBattery } from './battery.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
@@ -137,8 +137,8 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
   if (action === 'updates') {
     const {updates, battery} = await query({updates: updateHistory(car, range), battery: batterySessions(car, undefined, range.to)});
     const versions = validUpdates(updates);
-    const health = historicalBatteryHealth(battery, versions.map(update => update.startMicros), versions[0]?.efficiency);
-    return {updates: versions.map(({startMicros, efficiency, ...update}, index) => ({...update, batteryHealth:health[index]}))};
+    const estimates = historicalBatteryEstimates(battery, versions.map(update => update.startMicros), versions[0]?.efficiency);
+    return {updates: versions.map(({startMicros, efficiency, ...update}, index) => ({...update, ...estimates[index]}))};
   }
   throw new DataError(400, '未知查询');
 }

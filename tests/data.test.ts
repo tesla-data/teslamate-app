@@ -145,8 +145,8 @@ test('updates include version usage and health based on charges before each upda
     ]
   });
   assert.deepEqual(await queryData('updates', {car: 7, to: 5000}, source), {updates: [
-    {id: 3, time: 4000, version: '2026.2', duration: 90, odometer: 1240.5, charges: 2, batteryHealth: 80},
-    {id: 1, time: 2000, version: '2026.1', duration: 1440, odometer: 1000, charges: 0, batteryHealth: 100}
+    {id: 3, time: 4000, version: '2026.2', duration: 90, odometer: 1240.5, charges: 2, batteryHealth: 80, fullRange: 320},
+    {id: 1, time: 2000, version: '2026.1', duration: 1440, odometer: 1000, charges: 0, batteryHealth: 100, fullRange: 400}
   ]});
   assert.deepEqual(requests.map(request => request.refId), ['updates', 'battery']);
   assert.match(requests[0].rawSql, /lead\(start_date\).*\n\s*FROM updates[\s\S]*version ~ '\[\^\[:space:\]\]'/);

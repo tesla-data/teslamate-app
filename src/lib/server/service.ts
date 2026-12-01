@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { historicalBatteryHealth, summarizeBattery, type BatterySession } from './battery.ts';
+import { historicalBatteryEstimates, summarizeBattery, type BatterySession, type HistoricalBatteryEstimate } from './battery.ts';
 import { compareSessions, type SessionCursor } from './session-cursor.ts';
 import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
@@ -118,22 +118,31 @@ async function refreshUpdates(car: number, ctx: ServiceContext, connection: Graf
     try {
       const {updates} = await ctx.query('updateDelta', cursor ? {car, from:cursor.startMicros, id:cursor.id} : {car}, connection);
       const latest = updates[0];
-      if (entry && !latest) return entry.value;
       const history = new Map(entry?.value.updates.map(update => [update.id, update]));
-      const added = updates.filter(update => !history.has(update.id));
-      const health = new Map<number, number | null>();
-      if (added.length) {
+      // Older cached rows only have a millisecond timestamp. Prefer the exact time for rows in the delta.
+      const pending = new Map(entry?.value.updates.filter(update => update.fullRange === undefined)
+        .map(update => [update.id, update.time * 1000]));
+      for (const update of updates) {
+        if (history.get(update.id)?.fullRange === undefined) pending.set(update.id, update.startMicros);
+      }
+      if (entry && !latest && pending.size === 0) return entry.value;
+      const estimates = new Map<number, HistoricalBatteryEstimate>();
+      if (pending.size) {
         const battery = await refreshBatteryCache(car, ctx, connection);
         if ('error' in battery) throw battery.error;
-        const estimates = historicalBatteryHealth(battery.cache.sessions, added.map(update => update.startMicros), added[0].efficiency);
-        added.forEach((update, index) => health.set(update.id, estimates[index]));
+        const snapshots = historicalBatteryEstimates(battery.cache.sessions, [...pending.values()], latest?.efficiency);
+        [...pending.keys()].forEach((id, index) => estimates.set(id, snapshots[index]));
       }
       const refreshed = updates.map(({startMicros, efficiency, ...update}) => {
-        const batteryHealth = history.get(update.id)?.batteryHealth ?? health.get(update.id) ?? null;
+        const previous = history.get(update.id);
+        const estimate = estimates.get(update.id);
         history.delete(update.id);
-        return {...update, batteryHealth};
+        return {...update, batteryHealth:previous ? previous.batteryHealth : estimate?.batteryHealth ?? null,
+          fullRange:previous?.fullRange ?? estimate?.fullRange ?? null};
       });
-      const value = {updates:[...refreshed, ...history.values()]};
+      const older = Array.from(history.values(), update => update.fullRange === undefined
+        ? {...update, fullRange:estimates.get(update.id)?.fullRange ?? null} : update);
+      const value = {updates:[...refreshed, ...older]};
       const next = latest ? {startMicros:latest.startMicros, id:latest.id} : cursor;
       await ctx.store.put<UpdatesCache>(key, {credential, cursor:next, value, savedAt:Date.now()});
       return value;

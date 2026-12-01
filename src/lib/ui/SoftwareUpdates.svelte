@@ -34,7 +34,7 @@
             <span>行驶了{distanceDriven(update.odometer, index === 0 ? currentOdometer : updates[index - 1].odometer)}</span>
             <span>充电{fmt(update.charges)}次</span>
           </div>
-          <div class="update-health">更新开始时电池健康度 {update.batteryHealth == null ? '—' : `${fmt(update.batteryHealth)}%`}</div>
+          <div class="update-health">更新开始时电池健康度 {update.batteryHealth == null ? '—' : `${fmt(update.batteryHealth)}%`}{#if update.fullRange != null}{' '}{fmt(update.fullRange)} km{/if}</div>
         </li>
       {/each}
     </ul>

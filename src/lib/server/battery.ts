@@ -48,13 +48,20 @@ function estimateCapacity(sessions: readonly BatterySession[], factor: number, o
   return {current, reference, health, samples, lastSample};
 }
 
-export function historicalBatteryHealth(sessions: BatterySession[], startsMicros: number[], fallback?: number | null): (number | null)[] {
+export interface HistoricalBatteryEstimate {batteryHealth: number | null; fullRange: number | null}
+
+export function historicalBatteryEstimates(sessions: BatterySession[], startsMicros: number[], fallback?: number | null): HistoricalBatteryEstimate[] {
   const sorted = sessions.toSorted((a, b) => compareSessions(b, a));
   return startsMicros.map(startMicros => {
     const start = sorted.findIndex(session => session.endMicros < startMicros);
-    if (start < 0) return null;
+    if (start < 0) return {batteryHealth:null, fullRange:null};
     const prior = sorted.slice(start);
-    return estimateCapacity(prior, capacityFactor(prior, fallback)).health;
+    let fullRange = null;
+    for (const {ratedRange, soc} of prior) {
+      fullRange = estimatedFullRange({range:ratedRange, soc});
+      if (fullRange != null) break;
+    }
+    return {batteryHealth:estimateCapacity(prior, capacityFactor(prior, fallback)).health, fullRange};
   });
 }
 

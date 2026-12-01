@@ -75,7 +75,7 @@ test('updates refresh the latest version and append newer records without reload
   const params = {...base, from:undefined};
   const first = await handleAction('updates', params, service);
   expect(first.updates.map(update=>update.id)).toEqual([2, 1]);
-  expect(first.updates[0]).toMatchObject({duration:30, charges:1, batteryHealth:100});
+  expect(first.updates[0]).toMatchObject({duration:30, charges:1, batteryHealth:100, fullRange:400});
   expect(first.updates[0]).not.toHaveProperty('startMicros');
   expect(first.updates[0]).not.toHaveProperty('efficiency');
   const filename = [...ctx.files.keys()].find(file=>file.endsWith('/updates.json'))!;
@@ -110,6 +110,34 @@ test('updates refresh the latest version and append newer records without reload
   batteryUnavailable = false;
   expect((await handleAction('updates', params, service)).updates.map(update=>update.id)).toEqual([4,3,2,1]);
   expect(queries.at(-2)).toEqual(['updateDelta',{car:1,from:2_000_400,id:3}]);
+});
+
+test('existing updates backfill full range without reloading old version rows', async () => {
+  const ctx = fixture();
+  const url = base.url.slice(0,-1);
+  const dir = new Bun.CryptoHasher('md5').update(url + base.car).digest('hex');
+  const filename = `cache/${dir}/updates.json`;
+  const older = {id:1, time:1000, version:'2026.1', duration:20, charges:0, odometer:100, batteryHealth:98};
+  const latest = {...older,id:2,time:2000,version:'2026.2',batteryHealth:97};
+  const cursor = {startMicros:2_000_100,id:2};
+  ctx.files.set(filename, JSON.stringify({credential:await digest([url,base.car,base.key]),
+    cursor, value:{updates:[latest,older]}, savedAt:1}));
+  const queries: unknown[] = [];
+  const first = {id:1,endMicros:500_000,time:0,energy:20,efficiency:0.15,ratedRange:200,soc:50,odometer:100};
+  const service = {...ctx, query: (async (action, params) => {
+    queries.push([action, params]);
+    if (action === 'updateDelta') return {updates:[{...latest, startMicros:cursor.startMicros,efficiency:0.15}]};
+    return {battery:[first,{...first,id:2,endMicros:1500000,ratedRange:190}],latest:[]};
+  }) as ServiceContext['query']};
+  for (let i=0; i<2; i++) {
+    expect((await handleAction('updates',{...base,from:undefined},service)).updates).toEqual([
+      {...latest,fullRange:380}, {...older,fullRange:400}
+    ]);
+  }
+  expect(queries).toEqual([
+    ['updateDelta',{car:1,from:cursor.startMicros,id:2}], ['batteryDelta',{car:1,from:undefined,id:undefined}],
+    ['updateDelta',{car:1,from:cursor.startMicros,id:2}]
+  ]);
 });
 
 test('bounded update queries leave the full history cache untouched', async () => {

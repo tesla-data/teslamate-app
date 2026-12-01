@@ -118,6 +118,7 @@ export interface SoftwareUpdate {
   odometer: number | null;
   charges: number;
   batteryHealth: number | null;
+  fullRange?: number | null;
 }
 export interface PageInfo { hasMore: boolean; page: number }
 export interface CacheMeta { stale: boolean; savedAt: number }
