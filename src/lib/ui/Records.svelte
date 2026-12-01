@@ -101,7 +101,7 @@
             <small>{driveTime.format(row.start)} · {fmt(row.distance)} km</small></span><Icon name="arrow" size={15}/>
           </button>
         {/each}
-      {:else}<div class="tm-empty">暂无驾驶行程</div>{/each}
+      {:else}<div class="tm-empty">暂无行程记录</div>{/each}
     {:else}
       {#each data.charges as row (row.id)}
         <button class="tm-record" class:selected={id===row.id} on:click={event=>openRecord(row.id,event.currentTarget)}>
