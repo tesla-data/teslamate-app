@@ -49,7 +49,8 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
       [name, result[name].map(row => projections[name](row))])) as Pick<RowMap, K>;
   }
   if (action === 'vehicles') {
-    return query({ vehicles: `SELECT id, coalesce(nullif(name,''), model, 'Tesla') AS name, model
+    return query({ vehicles: `SELECT id, coalesce(nullif(name,''), model, 'Tesla') AS name, model,
+      CASE WHEN efficiency > 0 THEN efficiency * 1000 END AS "ratedWhPerKm"
       FROM cars ORDER BY display_priority ASC, id` });
   }
   const car = integer(raw.car, 'car', 1, 2147483647);

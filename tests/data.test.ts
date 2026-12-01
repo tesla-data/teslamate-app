@@ -53,6 +53,19 @@ test('each live query discovers the current Grafana datasource', async () => {
   assert.deepEqual(paths,['/api/datasources','/api/ds/query','/api/datasources','/api/ds/query','/api/datasources','/api/ds/query']);
 });
 
+test('vehicles return rated Wh/km from the existing cars query', async () => {
+  const {source, requests} = fixture({vehicles: [
+    {id: 1, name: 'Model 3', model: '3', ratedWhPerKm: '132.5'},
+    {id: 2, name: 'Model Y', model: 'Y', ratedWhPerKm: null}
+  ]});
+  assert.deepEqual(await queryData('vehicles', {}, source), {vehicles: [
+    {id: 1, name: 'Model 3', model: '3', ratedWhPerKm: 132.5},
+    {id: 2, name: 'Model Y', model: 'Y', ratedWhPerKm: null}
+  ]});
+  assert.deepEqual(requests.map(query => query.refId), ['vehicles']);
+  assert.match(requests[0].rawSql, /efficiency\s*\*\s*1000\s+END\s+AS\s+"ratedWhPerKm"\s+FROM\s+cars/i);
+});
+
 test('overview includes decoded state intervals from the last 24 hours', async () => {
   const {source, requests} = fixture({
     overview: [{state:'online', soc:72, climateSetting:'21.5', insideTemperature:'24', temperature:8,

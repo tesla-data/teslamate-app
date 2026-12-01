@@ -13,7 +13,7 @@ export interface GrafanaSource {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
-export interface Vehicle { id: number; name: string; model: string | null }
+export interface Vehicle { id: number; name: string; model: string | null; ratedWhPerKm: number | null }
 
 export interface Drive {
   id: number;

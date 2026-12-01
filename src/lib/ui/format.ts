@@ -26,16 +26,21 @@ export type DetailResult = ResponseMap['drive' | 'charge'];
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+function readVehicle(value: unknown): Vehicle | null {
+  if (!isObject(value)) return null;
+  const {id, name, model, ratedWhPerKm} = value;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || typeof name !== 'string' ||
+    (model !== null && typeof model !== 'string')) return null;
+  return {id, name, model, ratedWhPerKm: typeof ratedWhPerKm === 'number' && Number.isFinite(ratedWhPerKm) && ratedWhPerKm > 0 ? ratedWhPerKm : null};
+}
 export function readProfile(value: unknown): Profile | null {
   if (!isObject(value) || typeof value.id !== 'string' || !value.id ||
     typeof value.url !== 'string' || !value.url || typeof value.key !== 'string' || !value.key) return null;
-  const vehicles = value.vehicles;
+  const vehicles = Array.isArray(value.vehicles) ? value.vehicles.map(readVehicle) : undefined;
   return {
     id: value.id, url: value.url, key: value.key,
     car: typeof value.car === 'number' && Number.isSafeInteger(value.car) ? value.car : undefined,
-    vehicles: Array.isArray(vehicles) && vehicles.every((v: unknown): v is Vehicle =>
-      isObject(v) && Number.isSafeInteger(v.id) && typeof v.name === 'string' &&
-      (v.model === null || typeof v.model === 'string')) ? vehicles : undefined
+    vehicles: vehicles?.every(vehicle => vehicle !== null) ? vehicles : undefined
   };
 }
 export const messageOf = (error: unknown): string => error instanceof Error ? error.message : '请求失败';
