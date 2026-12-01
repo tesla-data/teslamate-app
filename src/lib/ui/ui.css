@@ -27,7 +27,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
 .tm-nav a,.tm-nav-button {display:flex;align-items:center;gap:13px;color:var(--muted);text-decoration:none;padding:11px 14px;border-radius:8px;font-size:14px;font-weight:580;white-space:nowrap}
 .tm-nav a:hover,.tm-nav-button:hover {background:var(--surface-alt)}
 .tm-nav a.active,.tm-nav-button.active {color:var(--accent);background:var(--tint)}
-.tm-rail-end {margin-top:auto;border-top:1px solid var(--line);padding-top:20px}
+/* The rail footer moves as records are appended and must not anchor the page scroll. */
+.tm-rail-end {margin-top:auto;border-top:1px solid var(--line);padding-top:20px;overflow-anchor:none}
 .tm-main {min-width:0;padding:0 clamp(22px,4vw,68px) 56px}
 .tm-topbar {min-height:77px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
 .tm-mobile-nav,.tm-nav-panel[hidden] {display:none}
