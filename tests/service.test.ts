@@ -14,7 +14,7 @@ function fixture() {
   const positions = [{time:10, lat:1, lon:2, speed:3}];
   const results: Partial<QueryMap> = {
     positions:{positions}, trip:{positions, drives:[], charges:[],chargePoints:[]},
-    drives:{drives:[],hasMore:false,page:1}, updates:{updates:[]},
+    drives:{drives:[],hasMore:false,page:1}, updates:{updates:[]}, updateDelta:{updates:[]},
     chargeDelta:{chargeDelta:[]}
   };
   const query: ServiceContext['query'] = async <A extends QueryAction>(action:A) => {
@@ -41,12 +41,82 @@ test('exactly 48h includes detail; longer shares persist only public map points'
     expect(JSON.stringify(data)).not.toContain(base.key);
   }
 });
-test('identical requests share cache only within an instance and credential', async () => {
+test('update history uses one persistent file per instance and vehicle', async () => {
   const ctx = fixture();
   for (const change of [{},{},{key:'second'},{url:'https://another.example'}])
-    await handleAction('updates',{...base,to:100,...change},ctx);
-  expect(ctx.calls.length).toBe(3);
-  expect([...ctx.files.keys()].join(' ')).not.toContain(base.key);
+    await handleAction('updates',{...base,from:undefined,...change},ctx);
+  expect(ctx.calls).toEqual(['updateDelta','updateDelta','updateDelta','updateDelta']);
+  const files = [...ctx.files.keys()];
+  expect(files).toHaveLength(2);
+  expect(files.every(file=>file.endsWith('/updates.json'))).toBe(true);
+  expect(files.join(' ')).not.toContain(base.key);
+});
+
+test('updates refresh the latest version and append newer records without reloading battery samples', async () => {
+  const ctx = fixture();
+  const update = (id: number, startMicros: number, duration: number, charges: number) => ({
+    id, startMicros, time: Math.round(startMicros / 1000), version: `2026.${id}`, duration, charges, odometer: id * 1000, efficiency: 0.15
+  });
+  const older = update(1, 1_000_000, 20, 0);
+  const latest = update(2, 2_000_100, 30, 1);
+  const sample = {id:1, endMicros:500_000, time:0, energy:20, efficiency:0.15, ratedRange:200, soc:50, odometer:null};
+  let delta = [latest, older];
+  let batteryUnavailable = false;
+  const queries: unknown[] = [];
+  const service = {...ctx, query: (async (action, params) => {
+    queries.push([action, params]);
+    if (action === 'updateDelta') return {updates:delta};
+    if (action === 'batteryDelta') {
+      if (batteryUnavailable) throw Object.assign(new Error('timeout'),{status:504});
+      return {battery:params.from == null ? [sample] : [], latest:[]};
+    }
+    throw new Error('Unexpected query: ' + action);
+  }) as ServiceContext['query']};
+  const params = {...base, from:undefined};
+  const first = await handleAction('updates', params, service);
+  expect(first.updates.map(update=>update.id)).toEqual([2, 1]);
+  expect(first.updates[0]).toMatchObject({duration:30, charges:1, batteryHealth:100});
+  expect(first.updates[0]).not.toHaveProperty('startMicros');
+  expect(first.updates[0]).not.toHaveProperty('efficiency');
+  const filename = [...ctx.files.keys()].find(file=>file.endsWith('/updates.json'))!;
+  const cache = JSON.parse(ctx.files.get(filename)!);
+  expect(cache).not.toHaveProperty('expires');
+  cache.savedAt = 1;
+  ctx.files.set(filename, JSON.stringify(cache));
+
+  const active = {...latest,duration:35,charges:2};
+  delta = [active];
+  const second = await handleAction('updates', params, service);
+  expect(second.updates[0]).toMatchObject({duration:35, charges:2, batteryHealth:100});
+  expect(second.updates[1]).toEqual(first.updates[1]);
+
+  const next = update(3, 2_000_400, 1, 0);
+  delta = [next, {...active,duration:36}];
+  const third = await handleAction('updates', params, service);
+  expect(third.updates.map(update=>update.id)).toEqual([3, 2, 1]);
+  expect(third.updates[0]).toMatchObject({duration:1, batteryHealth:100});
+  expect(third.updates[1]).toMatchObject({duration:36, charges:2, batteryHealth:100});
+  expect(JSON.parse(ctx.files.get(filename)!).cursor).toEqual({startMicros:2_000_400,id:3});
+  expect(queries).toEqual([
+    ['updateDelta',{car:1}], ['batteryDelta',{car:1,from:undefined,id:undefined}],
+    ['updateDelta',{car:1,from:2_000_100,id:2}], ['updateDelta',{car:1,from:2_000_100,id:2}],
+    ['batteryDelta',{car:1,from:500_000,id:1}]
+  ]);
+  const before = ctx.files.get(filename);
+  delta = [update(4, 2_500_000, 1, 0), next];
+  batteryUnavailable = true;
+  expect(await handleAction('updates', params, service)).toMatchObject({...third,_cache:{stale:true}});
+  expect(ctx.files.get(filename)).toBe(before);
+  batteryUnavailable = false;
+  expect((await handleAction('updates', params, service)).updates.map(update=>update.id)).toEqual([4,3,2,1]);
+  expect(queries.at(-2)).toEqual(['updateDelta',{car:1,from:2_000_400,id:3}]);
+});
+
+test('bounded update queries leave the full history cache untouched', async () => {
+  const ctx = fixture();
+  await handleAction('updates', {...base, to:100}, ctx);
+  expect(ctx.calls).toEqual(['updates']);
+  expect(ctx.files.size).toBe(0);
 });
 test('driving queries bypass the previous cache', async () => {
   const ctx = fixture();
@@ -88,15 +158,15 @@ test('invalid dates and arbitrary actions are rejected before querying',async()=
  expect(ctx.calls.length).toBe(0);
 });
 
-test('expired data survives a timeout but is withheld on access denial',async()=>{
- const ctx=fixture(), params={...base,to:100};
+test('persistent updates survive a timeout and remain isolated by credential',async()=>{
+ const ctx=fixture(), params={...base,from:undefined};
  await handleAction('updates',params,ctx);
  const [key, json]=[...ctx.files.entries()][0];
- const entry = JSON.parse(json) as { expires:number; savedAt:number };
- entry.expires=0;
- ctx.files.set(key,JSON.stringify(entry));
+ const entry = JSON.parse(json) as { savedAt:number };
  ctx.query=async()=>{throw Object.assign(new Error('timeout'),{status:504})};
  expect((await handleAction('updates',params,ctx))._cache).toEqual({stale:true,savedAt:entry.savedAt});
+ expect(ctx.files.get(key)).toBe(json);
+ await expect(handleAction('updates',{...params,key:'another'},ctx)).rejects.toThrow('timeout');
  ctx.query=async()=>{throw Object.assign(new Error('denied'),{status:403})};
  await expect(handleAction('updates',params,ctx)).rejects.toThrow('denied');
 });

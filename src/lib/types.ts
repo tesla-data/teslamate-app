@@ -110,6 +110,15 @@ export interface DayStat extends ChartPoint {
   duration: number | null;
   energy: number | null;
 }
+export interface SoftwareUpdate {
+  id: number;
+  time: number;
+  version: string;
+  duration: number | null;
+  odometer: number | null;
+  charges: number;
+  batteryHealth: number | null;
+}
 export interface PageInfo { hasMore: boolean; page: number }
 export interface CacheMeta { stale: boolean; savedAt: number }
 export type Cached<T> = T & { _cache?: CacheMeta };
@@ -124,6 +133,6 @@ export interface DataMap {
   trip: TripData;
   battery: BatteryData;
   stats: { drives: number; distance: number; duration: number; energy: number; days: DayStat[] };
-  updates: { updates: { time: number; duration: number | null; version: string | null }[] };
+  updates: { updates: SoftwareUpdate[] };
 }
 export type DataAction = keyof DataMap;

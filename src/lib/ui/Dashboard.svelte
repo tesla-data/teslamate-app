@@ -2,6 +2,7 @@
   import Chart from '$lib/Chart.svelte';
   import Icon from './Icon.svelte';
   import Metrics from './Metrics.svelte';
+  import SoftwareUpdates from './SoftwareUpdates.svelte';
   import StateHistory from './StateHistory.svelte';
   import {fmt,updatedAt,minutes,nav,type DashboardResult} from './format.ts';
   import type { PlotPoint } from '$lib/timeline.ts';
@@ -10,6 +11,7 @@
   export let data: DashboardResult;
   export let vehicle: Vehicle | undefined;
   export let showFullVin = false;
+  export let currentOdometer: number | null = null;
   let mileage = false;
   let copyFeedback: {vin: string; message: string} | undefined;
   $: model = vehicle?.model && /^[3SXY]$/i.test(vehicle.model) ? 'Model ' + vehicle.model.toUpperCase() : vehicle?.model;
@@ -124,7 +126,7 @@
     {:else}<div class="tm-empty">这个时段没有行驶统计</div>{/if}</section>
   </div>
 {:else if data.action === 'updates'}
-  <section class="tm-panel"><h2>车辆软件版本</h2>{#if data.updates?.length}<div class="tm-scroll"><table class="tm-rows"><thead><tr><th>版本</th><th>更新时间</th><th>耗时</th></tr></thead><tbody>{#each data.updates as u}<tr><td><strong>{u.version}</strong></td><td>{updatedAt(u.time)}</td><td>{minutes(u.duration)}</td></tr>{/each}</tbody></table></div>{:else}<div class="tm-empty">暂无软件更新记录</div>{/if}</section>
+  <SoftwareUpdates updates={data.updates} {currentOdometer}/>
 {/if}
 
 <style>

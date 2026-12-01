@@ -62,6 +62,7 @@ export const projections = {
   battery: projection({ id: number, endMicros: number, time: number, energy: number,
     efficiency: nullableNumber, ratedRange: nullableNumber, soc: nullableNumber, odometer: nullableNumber }),
   days: projection({ time: number, distance: nullableNumber, duration: nullableNumber, drives: number, energy: nullableNumber }),
-  updates: projection({ time: number, version: nullableText, duration: nullableNumber })
+  updates: projection({ id: number, time: number, startMicros: number, version: nullableText, duration: nullableNumber,
+    odometer: nullableNumber, charges: number, efficiency: nullableNumber })
 };
 export type RowMap = { [K in keyof typeof projections]: ReturnType<(typeof projections)[K]>[] };

@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { summarizeBattery, type BatterySession } from './battery.ts';
+import { historicalBatteryHealth, summarizeBattery, type BatterySession } from './battery.ts';
 import { compareSessions, type SessionCursor } from './session-cursor.ts';
 import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
 
 import type { Cached, DataAction, DataMap, DataParams, GrafanaSource, TripSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
-import type { QueryMap, queryData } from './data.ts';
+import type { queryData } from './data.ts';
+import type { UpdateCursor } from './queries.ts';
 
 export interface ServiceContext {
   store: Store;
@@ -16,15 +17,14 @@ export interface ServiceContext {
 
 type Body = Record<string, unknown>;
 type ShareRecord = { owner: string; data: TripSnapshot };
-type CacheEntry<T> = { value: T; savedAt: number; expires: number };
-type HistoryCache<T> = {credential: string; cursor?: SessionCursor; value: T; savedAt: number};
+type HistoryCache<T, Cursor = SessionCursor> = {credential: string; cursor?: Cursor; value: T; savedAt: number};
 type BatteryCache = HistoryCache<DataMap['battery']> & {sessions: BatterySession[]};
+type BatteryRefresh = {cache: BatteryCache} | {cache: BatteryCache | null; error: unknown};
+type UpdatesCache = HistoryCache<DataMap['updates'], UpdateCursor>;
 type PublicAction = Exclude<DataAction, 'trip'>;
 type ServiceResult = Cached<DataMap[PublicAction]> | {path:string} | {ok:true};
 
 const HOUR = 3600000;
-const TTL = {updates: 300} satisfies Partial<Record<keyof QueryMap, number>>;
-type CacheAction = keyof typeof TTL;
 const publicActions = new Set<string>(['vehicles', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery', 'stats', 'updates', 'positions'] satisfies PublicAction[]);
 const inFlight = new Map<string, Promise<unknown>>();
 
@@ -78,30 +78,15 @@ function stale<T>(entry: {value: T; savedAt: number} | null, error: unknown): Ca
   throw error;
 }
 
-async function cached<A extends CacheAction>(action: A, params: DataParams, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<QueryMap[A]>> {
-  const hash = await digest([connection.url, connection.key, action, params]);
-  const key = cacheDirectory(connection, params.car) + '/' + hash + '.json';
-  return coalesced(key, async () => {
-    const entry = await ctx.store.get<CacheEntry<QueryMap[A]>>(key);
-    if (entry && entry.expires > Date.now()) return entry.value;
-    let value;
-    try { value = await ctx.query(action, params, connection); }
-    catch (error) { return stale(entry, error); }
-    const savedAt = Date.now();
-    await ctx.store.put(key, {value, savedAt, expires: savedAt + TTL[action]*1000});
-    return value;
-  });
-}
-
-async function refreshBattery(car: number, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<DataMap['battery']>> {
+async function refreshBatteryCache(car: number, ctx: ServiceContext, connection: GrafanaSource): Promise<BatteryRefresh> {
   const key = cacheDirectory(connection, car) + '/battery.json';
   const credential = await digest([connection.url, car, connection.key]);
-  return coalesced(key + '/' + credential, async () => {
+  return coalesced<BatteryRefresh>(key + '/' + credential, async () => {
     const saved = await ctx.store.get<BatteryCache>(key);
     const entry = saved?.credential === credential ? saved : null;
     let delta;
     try { delta = await ctx.query('batteryDelta', {car, from:entry?.cursor?.endMicros, id:entry?.cursor?.id}, connection); }
-    catch (error) { return stale(entry, error); }
+    catch (error) { return {cache:entry, error}; }
     const sessions = new Map(entry?.sessions.map(session => [session.id, session]));
     let cursor = entry?.cursor;
     for (const session of delta.battery) {
@@ -112,8 +97,47 @@ async function refreshBattery(car: number, ctx: ServiceContext, connection: Graf
     }
     const merged = Array.from(sessions.values());
     const value = summarizeBattery(merged, delta.latest[0]);
-    await ctx.store.put<BatteryCache>(key, {credential, sessions:merged, cursor, value, savedAt:Date.now()});
-    return value;
+    const cache = {credential, sessions:merged, cursor, value, savedAt:Date.now()};
+    await ctx.store.put<BatteryCache>(key, cache);
+    return {cache};
+  });
+}
+
+async function refreshBattery(car: number, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<DataMap['battery']>> {
+  const result = await refreshBatteryCache(car, ctx, connection);
+  return 'error' in result ? stale(result.cache, result.error) : result.cache.value;
+}
+
+async function refreshUpdates(car: number, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<DataMap['updates']>> {
+  const key = cacheDirectory(connection, car) + '/updates.json';
+  const credential = await digest([connection.url, car, connection.key]);
+  return coalesced(key + '/' + credential, async () => {
+    const saved = await ctx.store.get<UpdatesCache>(key);
+    const entry = saved?.credential === credential ? saved : null;
+    const cursor = entry?.cursor;
+    try {
+      const {updates} = await ctx.query('updateDelta', cursor ? {car, from:cursor.startMicros, id:cursor.id} : {car}, connection);
+      const latest = updates[0];
+      if (entry && !latest) return entry.value;
+      const history = new Map(entry?.value.updates.map(update => [update.id, update]));
+      const added = updates.filter(update => !history.has(update.id));
+      const health = new Map<number, number | null>();
+      if (added.length) {
+        const battery = await refreshBatteryCache(car, ctx, connection);
+        if ('error' in battery) throw battery.error;
+        const estimates = historicalBatteryHealth(battery.cache.sessions, added.map(update => update.startMicros), added[0].efficiency);
+        added.forEach((update, index) => health.set(update.id, estimates[index]));
+      }
+      const refreshed = updates.map(({startMicros, efficiency, ...update}) => {
+        const batteryHealth = history.get(update.id)?.batteryHealth ?? health.get(update.id) ?? null;
+        history.delete(update.id);
+        return {...update, batteryHealth};
+      });
+      const value = {updates:[...refreshed, ...history.values()]};
+      const next = latest ? {startMicros:latest.startMicros, id:latest.id} : cursor;
+      await ctx.store.put<UpdatesCache>(key, {credential, cursor:next, value, savedAt:Date.now()});
+      return value;
+    } catch (error) { return stale(entry, error); }
   });
 }
 
@@ -168,7 +192,7 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   if (action !== 'vehicles' && !params.car) throw fail(400, '请选择车辆');
   if (action === 'charges') return refreshCharges(params.car!, ctx, connection);
   if (action === 'battery') return refreshBattery(params.car!, ctx, connection);
-  if (action === 'updates') return cached(action, params, ctx, connection);
+  if (action === 'updates' && params.from == null && params.to == null) return refreshUpdates(params.car!, ctx, connection);
   if (action !== 'share') return ctx.query(action, params, connection);
 
   const {kind} = body;

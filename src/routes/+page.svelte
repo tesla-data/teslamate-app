@@ -264,7 +264,10 @@
           {:else if data}
             {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电记录' : '记录'}。</p>{/if}
             {#if records}<Records data={records} {detail} {detailBusy} {detailError} {id} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
-            {:else if data.action!=='drives' && data.action!=='charges'}<Dashboard {data} {vehicle} {showFullVin}/>{/if}
+            {:else if data.action!=='drives' && data.action!=='charges'}
+              <Dashboard {data} {vehicle} {showFullVin}
+                currentOdometer={data.action==='updates' ? loadOverview(connection.id,car)?.odometer ?? null : null}/>
+            {/if}
           {/if}
         </div>
       {/if}

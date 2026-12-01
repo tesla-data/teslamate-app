@@ -129,6 +129,40 @@ test('charging detail returns the start and end rated range from the session', a
   assert.match(requests[0].rawSql, /car_id = 7 AND end_date IS NOT NULL AND id = 12/);
 });
 
+test('updates include version usage and health based on charges before each update', async () => {
+  const sample = {time: 0, energy: 30, efficiency: 0.15, soc: 50, odometer: null};
+  const {source, requests} = fixture({
+    updates: [
+      {id: 3, time: 4000, startMicros: 4_000_000, version: '  2026.2 abc ', duration: '90', odometer: '1240.5', charges: '2', efficiency: '0.15'},
+      {id: 2, time: 3000, startMicros: 3_000_000, version: ' \t ', duration: null, odometer: null, charges: 0, efficiency: '0.15'},
+      {id: 4, time: 2500, startMicros: 2_500_000, version: null, duration: null, odometer: null, charges: 0, efficiency: '0.15'},
+      {id: 1, time: 2000, startMicros: 2_000_000, version: '2026.1', duration: 1440, odometer: 1000, charges: 0, efficiency: '0.15'}
+    ],
+    battery: [
+      {...sample, id: 1, endMicros: 1_000_000, ratedRange: 200},
+      ...Array.from({length: 10}, (_, index) => ({...sample, id: index + 2, endMicros: 2_200_000 + index * 100_000, ratedRange: 160})),
+      {...sample, id: 12, endMicros: 4_000_000, ratedRange: 250}
+    ]
+  });
+  assert.deepEqual(await queryData('updates', {car: 7, to: 5000}, source), {updates: [
+    {id: 3, time: 4000, version: '2026.2', duration: 90, odometer: 1240.5, charges: 2, batteryHealth: 80},
+    {id: 1, time: 2000, version: '2026.1', duration: 1440, odometer: 1000, charges: 0, batteryHealth: 100}
+  ]});
+  assert.deepEqual(requests.map(request => request.refId), ['updates', 'battery']);
+  assert.match(requests[0].rawSql, /lead\(start_date\).*\n\s*FROM updates[\s\S]*version ~ '\[\^\[:space:\]\]'/);
+  assert.match(requests[0].rawSql, /date <= u\.start_date/);
+  assert.match(requests[0].rawSql, /cp\.start_date >= u\.end_date AND cp\.start_date < u\.usage_end/);
+});
+
+test('incremental updates include the exact cursor before computing version usage', async () => {
+  const update = {id: 7, time: 2000, startMicros: 2000001, version: '2026.2 hash', duration: 8, odometer: 1240.5, charges: 2, efficiency: 0.15};
+  const {source, requests} = fixture({updates:[update]});
+  assert.deepEqual(await queryData('updateDelta', {car:1, from:2000001, id:7, to:5000}, source),
+    {updates:[{...update, version:'2026.2'}]});
+  assert.deepEqual(requests.map(request => request.refId), ['updates']);
+  assert.match(requests[0].rawSql, /\(start_date, id\) >= \(timestamp 'epoch' \+ interval '2000001 microseconds', 7\)\s*\), usage AS/);
+});
+
 test('drive and telemetry both select an individual vehicle and drive', async () => {
   const {source, requests} = fixture({drive: [{id: '12', from: '100', distance: '10.2', start: 1000, end: 2000}]});
   const data = await queryData('drive', {car: 7, id: 12}, source);

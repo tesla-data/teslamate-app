@@ -5,7 +5,7 @@ import { compareSessions } from './session-cursor.ts';
 
 export type BatterySession = RowMap['battery'][number];
 
-function modalEfficiency(sessions: BatterySession[]): number | null {
+function modalEfficiency(sessions: readonly BatterySession[]): number | null {
   const counts = new Map<number, number>();
   let mode: number | null = null;
   let highest = 0;
@@ -21,16 +21,18 @@ function modalEfficiency(sessions: BatterySession[]): number | null {
   return mode;
 }
 
-export function summarizeBattery(sessions: BatterySession[], latest?: RowMap['latest'][number]): BatteryData {
+function capacityFactor(sessions: readonly BatterySession[], fallback?: number | null): number {
   const efficiency = modalEfficiency(sessions);
   // SQL rounds the modal candidates to three decimal places.
-  const factor = efficiency == null ? (latest?.efficiency ?? 0) * 100 : Math.round(efficiency * 1000) / 10;
-  const trendByDay = new Map<number, {capacity: number; count: number; odometer: number; odometerCount: number}>();
+  return efficiency == null ? (fallback ?? 0) * 100 : Math.round(efficiency * 1000) / 10;
+}
+
+function estimateCapacity(sessions: readonly BatterySession[], factor: number, onSample?: (session: BatterySession, capacity: number) => void) {
   let reference: number | null = null;
   let lastSample: number | null = null;
   let samples = 0, total = 0;
-  const sorted = sessions.toSorted((a, b) => compareSessions(b, a));
-  for (const {endMicros, time, energy, ratedRange, soc, odometer} of sorted) {
+  for (const session of sessions) {
+    const {endMicros, energy, ratedRange, soc} = session;
     if (factor <= 0 || energy < factor || ratedRange == null || soc == null) continue;
     const capacity = ratedRange * factor / soc;
     reference = Math.max(reference ?? capacity, capacity);
@@ -39,6 +41,27 @@ export function summarizeBattery(sessions: BatterySession[], latest?: RowMap['la
       samples++;
       total += capacity;
     }
+    onSample?.(session, capacity);
+  }
+  const current = samples ? total / samples : null;
+  const health = current != null && reference != null && reference > 0 ? current / reference * 100 : null;
+  return {current, reference, health, samples, lastSample};
+}
+
+export function historicalBatteryHealth(sessions: BatterySession[], startsMicros: number[], fallback?: number | null): (number | null)[] {
+  const sorted = sessions.toSorted((a, b) => compareSessions(b, a));
+  return startsMicros.map(startMicros => {
+    const start = sorted.findIndex(session => session.endMicros < startMicros);
+    if (start < 0) return null;
+    const prior = sorted.slice(start);
+    return estimateCapacity(prior, capacityFactor(prior, fallback)).health;
+  });
+}
+
+export function summarizeBattery(sessions: BatterySession[], latest?: RowMap['latest'][number]): BatteryData {
+  const trendByDay = new Map<number, {capacity: number; count: number; odometer: number; odometerCount: number}>();
+  const sorted = sessions.toSorted((a, b) => compareSessions(b, a));
+  const summary = estimateCapacity(sorted, capacityFactor(sessions, latest?.efficiency), ({time, odometer}, capacity) => {
     const day = trendByDay.get(time) ?? {capacity: 0, count: 0, odometer: 0, odometerCount: 0};
     day.capacity += capacity;
     day.count++;
@@ -47,13 +70,11 @@ export function summarizeBattery(sessions: BatterySession[], latest?: RowMap['la
       day.odometerCount++;
     }
     trendByDay.set(time, day);
-  }
+  });
   const trend = Array.from(trendByDay, ([time, day]) => ({
     time, capacity: day.capacity / day.count,
     odometer: day.odometerCount ? day.odometer / day.odometerCount : null
   })).sort((a, b) => a.time - b.time);
-  const current = samples ? total / samples : null;
-  const health = current != null && reference != null && reference > 0 ? current / reference * 100 : null;
   const range = latest ? estimatedFullRange(latest) : null;
-  return {current, reference, health, samples, lastSample, range, trend};
+  return {...summary, range, trend};
 }

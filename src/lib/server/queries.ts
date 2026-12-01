@@ -4,6 +4,7 @@ import type { SessionCursor } from './session-cursor.ts';
 type Interval = { from: number; to: number };
 type Selection = { id: number } | Interval;
 export const millis = (field: string) => `(extract(epoch from ${field}) * 1000)::bigint`;
+const micros = (field: string) => `(extract(epoch from ${field}) * 1000000)::bigint`;
 const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZONE 'UTC')`;
 export const between = (field: string, from: number, to: number) =>
   `${field} >= ${dateAt(from)} AND ${field} < ${dateAt(to)}`;
@@ -51,12 +52,13 @@ export function chargeDetail(car: number, id: number) {
     cp.start_rated_range_km AS "startRatedRange", cp.end_rated_range_km AS "endRatedRange"`);
 }
 
-const endMicros = (field: string) => `(extract(epoch from ${field}) * 1000000)::bigint`;
 const afterSession = (cursor: SessionCursor) =>
   `(end_date, id) > (timestamp 'epoch' + interval '${cursor.endMicros} microseconds', ${cursor.id})`;
 
+export interface UpdateCursor {startMicros: number; id: number}
+
 export function chargeHistory(car: number, cursor?: SessionCursor) {
-  return chargeRows(car, cursor ? afterSession(cursor) : 'true', `, ${endMicros('cp.end_date')} AS "endMicros"`);
+  return chargeRows(car, cursor ? afterSession(cursor) : 'true', `, ${micros('cp.end_date')} AS "endMicros"`);
 }
 
 export function positions(car: number, selection: Interval, mapOnly: boolean): string;
@@ -100,23 +102,47 @@ export function chargePoints(car: number, selection: Selection) {
     WHERE cp.car_id = ${car} AND ${'id' in selection ? 'cp.id = ' + selection.id : between('c.date', selection.from, selection.to)}`, 10000);
 }
 
-export function batterySessions(car: number, cursor?: SessionCursor) {
+export function batterySessions(car: number, cursor?: SessionCursor, before?: number) {
   const boundary = cursor ? `AND ${afterSession(cursor)}` : '';
+  const cutoff = before === undefined ? '' : `AND end_date < ${dateAt(before)}`;
   return `WITH sessions AS (
     SELECT * FROM charging_processes
-    WHERE car_id = ${car} AND end_date IS NOT NULL AND charge_energy_added > 0 ${boundary}
+    WHERE car_id = ${car} AND end_date IS NOT NULL AND charge_energy_added > 0 ${boundary} ${cutoff}
   ), readings AS (
     SELECT c.charging_process_id, c.rated_battery_range_km, c.usable_battery_level,
       row_number() over (partition by c.charging_process_id order by c.date DESC, c.id DESC) AS sample_rank
     FROM sessions JOIN charges c ON c.charging_process_id = sessions.id
     WHERE c.usable_battery_level > 0 AND c.rated_battery_range_km > 0
-  ) SELECT s.id, ${endMicros('s.end_date')} AS "endMicros",
+  ) SELECT s.id, ${micros('s.end_date')} AS "endMicros",
     ${millis("date_trunc('day',s.end_date)")} AS time, s.charge_energy_added AS energy,
     CASE WHEN s.duration_min > 10 AND s.end_battery_level <= 95 THEN
       round((s.charge_energy_added / nullif(s.end_rated_range_km - s.start_rated_range_km, 0))::numeric, 3)
     END AS efficiency, r.rated_battery_range_km AS "ratedRange", r.usable_battery_level AS soc, p.odometer
     FROM sessions s LEFT JOIN readings r ON r.charging_process_id = s.id AND r.sample_rank = 1
     LEFT JOIN positions p ON p.id = s.position_id`;
+}
+
+export function updateHistory(car: number, {from, to}: Interval, cursor?: UpdateCursor) {
+  const until = dateAt(to);
+  // Revisit the latest cached version so its usage can be refreshed or closed.
+  const boundary = cursor ? `AND (start_date, id) >= (timestamp 'epoch' + interval '${cursor.startMicros} microseconds', ${cursor.id})` : '';
+  return `WITH versions AS (
+    SELECT id, start_date, end_date, version,
+      lead(start_date) over (ORDER BY start_date, id) AS next_update
+    FROM updates WHERE car_id = ${car} AND end_date IS NOT NULL AND version ~ '[^[:space:]]' ${boundary}
+  ), usage AS (
+    SELECT *, least(coalesce(next_update, ${until}), ${until}) AS usage_end
+    FROM versions WHERE ${between('start_date', from, to)}
+  ) SELECT u.id, ${millis('u.start_date')} AS time, ${micros('u.start_date')} AS "startMicros", u.version,
+    greatest(extract(epoch FROM u.usage_end - u.end_date) / 60, 0) AS duration,
+    reading.odometer, (SELECT efficiency FROM cars WHERE id = ${car}) AS efficiency,
+    (SELECT count(*) FROM charging_processes cp WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL
+      AND cp.start_date >= u.end_date AND cp.start_date < u.usage_end AND cp.end_date <= u.usage_end) AS charges
+  FROM usage u LEFT JOIN LATERAL (
+    SELECT odometer FROM positions WHERE car_id = ${car} AND date <= u.start_date
+      AND ideal_battery_range_km IS NOT NULL AND odometer IS NOT NULL
+    ORDER BY date DESC LIMIT 1
+  ) reading ON true ORDER BY u.start_date DESC, u.id DESC`;
 }
 
 function latestReadings(car: number) {

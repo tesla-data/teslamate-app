@@ -1,19 +1,21 @@
 import { DataError, runQueries } from './grafana.ts';
-import { summarizeBattery } from './battery.ts';
+import { historicalBatteryHealth, summarizeBattery } from './battery.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
   batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveRows,
-  millis, overview, positions, stateHistory
+  millis, overview, positions, stateHistory, updateHistory
 } from './queries.ts';
 
 const DAY = 86400000;
 const PAGE_SIZE = 50;
 const maxTime = 253402300799999;
 
+type UpdateRow = RowMap['updates'][number] & {version: string};
 export type QueryMap = Omit<DataMap, 'charges'> & {
   batteryDelta: Pick<RowMap, 'battery' | 'latest'>;
   chargeDelta: Pick<RowMap, 'chargeDelta'>;
+  updateDelta: {updates: UpdateRow[]};
 };
 export type QueryAction = keyof QueryMap;
 
@@ -38,6 +40,13 @@ function readRange(raw: DataParams, action: QueryAction) {
 function requireRecord<T>(row: T | undefined, label: string): T {
   if (!row) throw new DataError(404, label + '不存在');
   return row;
+}
+
+function validUpdates(rows: RowMap['updates']): UpdateRow[] {
+  return rows.flatMap(record => {
+    const version = record.version?.trim().split(/\s+/, 1)[0];
+    return version ? [{...record, version}] : [];
+  });
 }
 
 export function queryData<A extends QueryAction>(action: A, raw: DataParams, source: GrafanaSource): Promise<QueryMap[A]>;
@@ -84,6 +93,14 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
     const delta = await query({ battery: batterySessions(car, cursor), latest: batteryRange(car) });
     return action === 'batteryDelta' ? delta : summarizeBattery(delta.battery, delta.latest[0]);
   }
+  if (action === 'updateDelta') {
+    const cursor = raw.from == null ? undefined : {
+      startMicros: integer(raw.from, 'from', 0, Number.MAX_SAFE_INTEGER),
+      id: integer(raw.id, 'id', 1, 2147483647)
+    };
+    const {updates} = await query({updates: updateHistory(car, readRange({to:raw.to}, action), cursor)});
+    return {updates:validUpdates(updates)};
+  }
   const range = readRange(raw, action);
   const interval = between('start_date', range.from, range.to);
   if (action === 'drives') {
@@ -118,9 +135,10 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
     return { ...sums, days };
   }
   if (action === 'updates') {
-    return query({ updates: `SELECT ${millis('start_date')} AS time, version,
-      extract(epoch from end_date - start_date) / 60 AS duration FROM updates
-      WHERE car_id = ${car} AND ${interval} ORDER BY start_date DESC` });
+    const {updates, battery} = await query({updates: updateHistory(car, range), battery: batterySessions(car, undefined, range.to)});
+    const versions = validUpdates(updates);
+    const health = historicalBatteryHealth(battery, versions.map(update => update.startMicros), versions[0]?.efficiency);
+    return {updates: versions.map(({startMicros, efficiency, ...update}, index) => ({...update, batteryHealth:health[index]}))};
   }
   throw new DataError(400, '未知查询');
 }
