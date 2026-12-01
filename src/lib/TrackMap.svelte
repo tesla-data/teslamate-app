@@ -4,7 +4,7 @@
   type Projected = {x:number; y:number; id:Point['driveId']; time:number};
   export let positions: readonly Point[] = [];
   export let marker: Coordinates & {icon:string; label:string; grayscale?:boolean} | undefined = undefined;
-  const defaultWidth=800,defaultHeight=350,tile=256;
+  const defaultWidth=800,defaultHeight=350,tileSize=256;
   let viewportWidth=0,containerWidth=0;
   let offset=0, dx=0,dy=0;
   let dragging: {x:number; y:number; dx:number; dy:number} | null = null;
@@ -31,7 +31,7 @@
     let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
     for(const p of pts){left=Math.min(left,p.x);right=Math.max(right,p.x);top=Math.min(top,p.y);bottom=Math.max(bottom,p.y);}
     const ratio=Math.min(width*.8875/Math.max(1e-8,right-left),height*(285/350)/Math.max(1e-8,bottom-top));
-    return {zoom:Math.min(16,Math.max(1,Math.floor(Math.log2(ratio/tile)))),x:(left+right)/2,y:(top+bottom)/2};
+    return {zoom:Math.min(16,Math.max(1,Math.floor(Math.log2(ratio/tileSize)))),x:(left+right)/2,y:(top+bottom)/2};
   }
   function reset(){offset=0;dx=0;dy=0;}
   $: compact=viewportWidth>0 && viewportWidth<=760 && containerWidth>0;
@@ -42,15 +42,15 @@
   $: {projected;markerPosition;width;height;reset();}
   $: box=markerPosition ? {...markerPosition,zoom:16} : bounds(projected,width,height);
   $: z=Math.max(1,Math.min(19,box.zoom+offset));
-  $: size=tile*2**z;
+  $: size=tileSize*2**z;
   $: left=box.x*size-width/2-dx;
   $: top=box.y*size-height/2-dy;
   function tiles(z:number,left:number,top:number,width:number,height:number){
     if(!Number.isFinite(left)||!Number.isFinite(top))return [];
     const items=[],n=2**z;
-    for(let y=Math.max(0,Math.floor(top/tile));y<=Math.min(n-1,Math.floor((top+height)/tile));y++)
-      for(let x=Math.floor(left/tile);x<=Math.floor((left+width)/tile);x++)
-        items.push({url:'https://tile.openstreetmap.org/'+z+'/'+((x%n+n)%n)+'/'+y+'.png',x:x*tile-left,y:y*tile-top});
+    for(let y=Math.max(0,Math.floor(top/tileSize));y<=Math.min(n-1,Math.floor((top+height)/tileSize));y++)
+      for(let x=Math.floor(left/tileSize);x<=Math.floor((left+width)/tileSize);x++)
+        items.push({url:'https://tile.openstreetmap.org/'+z+'/'+((x%n+n)%n)+'/'+y+'.png',x:x*tileSize-left,y:y*tileSize-top});
     return items;
   }
   function svgPath(points:Projected[],size:number,left:number,top:number) {
@@ -74,7 +74,7 @@
 {#if markerPosition || projected.length}
 <div class="map" bind:clientWidth={containerWidth}>
 <svg bind:this={svg} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={marker?.label ?? '行程轨迹地图'} on:pointerdown={down} on:pointermove={move} on:pointerup={()=>dragging=null} on:pointercancel={()=>dragging=null}>
-  {#each tiles(z,left,top,width,height) as t (t.url + ':' + t.x)}<image href={t.url} x={t.x} y={t.y} width="256" height="256"/>{/each}
+  {#each tiles(z,left,top,width,height) as t (t.url + ':' + t.x)}<image href={t.url} x={t.x} y={t.y} width={tileSize} height={tileSize}/>{/each}
   {#if projected.length}
     <path d={svgPath(projected,size,left,top)} fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
     <path d={svgPath(projected,size,left,top)} fill="none" stroke="#107761" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
