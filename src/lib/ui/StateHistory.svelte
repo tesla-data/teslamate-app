@@ -5,7 +5,7 @@
   export let history: VehicleStateHistory;
   export let labels: Record<string, string>;
   const colors: Record<string, string> = {
-    online: '#14846f', asleep: '#526fc0', offline: '#697880',
+    online: '#526fc0', asleep: '#14846f', offline: '#697880',
     driving: '#078dc2', charging: '#79a12d', updating: '#bc762f', suspended: '#946cb3'
   };
   const label = (state: string) => state ? labels[state] || state : '无记录';
