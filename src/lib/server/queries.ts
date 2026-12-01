@@ -36,15 +36,19 @@ function chargerMode() {
   ) charger ON true`;
 }
 
-export function chargeRows(car: number, condition: string, includeCursor = false) {
-  const cursorColumn = includeCursor ? `, ${endMicros('cp.end_date')} AS "endMicros"` : '';
-  return `SELECT cp.id, ${millis('cp.start_date')} AS start, ${millis('cp.end_date')} AS "end"${cursorColumn},
+export function chargeRows(car: number, condition: string, extraColumns = '') {
+  return `SELECT cp.id, ${millis('cp.start_date')} AS start, ${millis('cp.end_date')} AS "end",
     cp.charge_energy_added AS energy, cp.charge_energy_used AS "meterEnergy", cp.cost,
-    cp.duration_min AS duration, cp.start_battery_level AS "startSoc", cp.end_battery_level AS "endSoc",
+    cp.duration_min AS duration, cp.start_battery_level AS "startSoc", cp.end_battery_level AS "endSoc"${extraColumns},
     coalesce(g.name, a.name, a.road, a.city) AS address, coalesce(charger.mode,'unknown') AS mode
     FROM (SELECT * FROM charging_processes WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}) cp
     LEFT JOIN geofences g ON g.id = cp.geofence_id LEFT JOIN addresses a ON a.id = cp.address_id
     ${chargerMode()} ORDER BY cp.start_date DESC, cp.id DESC`;
+}
+
+export function chargeDetail(car: number, id: number) {
+  return chargeRows(car, `id = ${id}`, `,
+    cp.start_rated_range_km AS "startRatedRange", cp.end_rated_range_km AS "endRatedRange"`);
 }
 
 const endMicros = (field: string) => `(extract(epoch from ${field}) * 1000000)::bigint`;
@@ -52,7 +56,7 @@ const afterSession = (cursor: SessionCursor) =>
   `(end_date, id) > (timestamp 'epoch' + interval '${cursor.endMicros} microseconds', ${cursor.id})`;
 
 export function chargeHistory(car: number, cursor?: SessionCursor) {
-  return chargeRows(car, cursor ? afterSession(cursor) : 'true', true);
+  return chargeRows(car, cursor ? afterSession(cursor) : 'true', `, ${endMicros('cp.end_date')} AS "endMicros"`);
 }
 
 export function positions(car: number, selection: Interval, mapOnly: boolean): string;

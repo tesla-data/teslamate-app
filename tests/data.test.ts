@@ -118,6 +118,17 @@ test('charging history queries completed records by their exact ending time and 
   assert.match(requests[1].rawSql, /\(end_date, id\) > \(timestamp 'epoch' \+ interval '2000001 microseconds', 51\)/);
 });
 
+test('charging detail returns the start and end rated range from the session', async () => {
+  const {source, requests} = fixture({charge: [
+    {id: 12, start: 1000, end: 2000, mode: 'dc', startSoc: 22, endSoc: 75,
+      startRatedRange: '125.4', endRatedRange: '412.6'}
+  ]});
+  const {charge} = await queryData('charge', {car: 7, id: 12}, source);
+  assert.deepEqual([charge.startRatedRange, charge.endRatedRange], [125.4, 412.6]);
+  assert.match(requests[0].rawSql, /cp\.start_rated_range_km AS "startRatedRange", cp\.end_rated_range_km AS "endRatedRange"/);
+  assert.match(requests[0].rawSql, /car_id = 7 AND end_date IS NOT NULL AND id = 12/);
+});
+
 test('drive and telemetry both select an individual vehicle and drive', async () => {
   const {source, requests} = fixture({drive: [{id: '12', from: '100', distance: '10.2', start: 1000, end: 2000}]});
   const data = await queryData('drive', {car: 7, id: 12}, source);

@@ -20,7 +20,15 @@
   $: rows = data.action === 'drives' ? data.drives : data.charges;
   const modeKeys = ['ac','dc','unknown'] as const;
   const chargeSeries = [{key:'power',label:'充电功率',unit:'kW'},{key:'soc',label:'电量',unit:'%'}] as const;
+  function chargeRange(start: number | null, end: number | null, unit: '%' | 'km') {
+    if (start == null && end == null) return '—';
+    const endpoint = (value: number | null) => value == null ? '—' : fmt(Math.round(value)) + unit;
+    return `${endpoint(start)} - ${endpoint(end)}`;
+  }
 </script>
+{#snippet dcBolt()}
+  <span class="dc-bolt" role="img" aria-label="直流充电" title="直流充电"><Icon name="bolt" size={14}/></span>
+{/snippet}
 <div class="tm-stack">
 {#if data.action === 'charges'}
   {@const totals = data.totals}
@@ -36,7 +44,7 @@
     <h2>{driving?'行程列表':'充电明细'}</h2>
     {#each rows as row (row.id)}
       <button class="tm-record" class:selected={Number(id)===Number(row.id)} on:click={()=>selectRecord(row.id)}>
-        <span><strong>{'distance' in row ? (row.from || '起点')+' → '+(row.to || '终点') : (row.address || modes[row.mode] || '充电')}</strong>
+        <span><strong>{#if 'distance' in row}{(row.from || '起点')+' → '+(row.to || '终点')}{:else}{row.address || '充电'}{#if row.mode==='dc'}{@render dcBolt()}{/if}{/if}</strong>
         <small>{when(row.start)} · {'distance' in row ? fmt(row.distance)+' km' : fmt(row.energy)+' kWh'}</small></span><Icon name="arrow" size={15}/>
       </button>
     {:else}<div class="tm-empty">所选范围内没有记录</div>{/each}
@@ -51,14 +59,20 @@
       <TripView data={detail}/>
       {#key detail.drive.id}<ShareForm {connection} {car} drive={detail.drive}/>{/key}
     {:else if detail?.action === 'charge'}
-      <section class="tm-panel"><h2>{detail.charge.address || '充电详情'}</h2><p class="tm-msg">{when(detail.charge.start)} — {when(detail.charge.end)}</p>
+      {@const charge = detail.charge}
+      <section class="tm-panel"><h2>{charge.address || '充电详情'}{#if charge.mode==='dc'}{@render dcBolt()}{/if}</h2><p class="tm-msg">{when(charge.start)} — {when(charge.end)}</p>
       <Metrics items={[
-        ['充入电量',fmt(detail.charge.energy),'kWh'],['时长',minutes(detail.charge.duration)],
-        ['类型',modes[detail.charge.mode] || '未知'],['开始电量',fmt(detail.charge.startSoc),'%'],['结束电量',fmt(detail.charge.endSoc),'%']
+        ['充入电量',fmt(charge.energy),'kWh'],['时长',minutes(charge.duration)],
+        ['电量',chargeRange(charge.startSoc,charge.endSoc,'%')],
+        ['表显里程',chargeRange(charge.startRatedRange,charge.endRatedRange,'km')]
       ]}/></section>
       <section class="tm-panel"><h2>充电曲线</h2>{#if detail.points?.length}<Chart points={detail.points} series={chargeSeries}/>{:else}<div class="tm-empty">没有充电采样记录</div>{/if}</section>
     {:else}<section class="tm-panel"><h2>{driving?'行程详情':'充电详情'}</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
   </div>
 </div>
 </div>
+
+<style>
+  .dc-bolt {display:inline-flex;align-items:center;height:1lh;vertical-align:top;margin-inline-start:.3em;color:var(--accent)}
+</style>
 

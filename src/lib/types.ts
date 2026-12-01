@@ -119,7 +119,7 @@ export interface DataMap {
   drives: PageInfo & { drives: Drive[] };
   drive: { drive: Drive; positions: Point[] };
   charges: { charges: Charge[] };
-  charge: { charge: Charge; points: ChargePoint[] };
+  charge: { charge: Charge & { startRatedRange: number | null; endRatedRange: number | null }; points: ChargePoint[] };
   positions: { positions: Point[] };
   trip: TripData;
   battery: BatteryData;
