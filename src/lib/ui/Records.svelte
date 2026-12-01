@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {tick} from 'svelte';
   import TripView from './TripView.svelte';
   import ShareForm from './ShareForm.svelte';
   import Chart from '$lib/Chart.svelte';
@@ -15,11 +16,40 @@
   export let selectRecord: (id: number | null) => void;
   export let changePage: (page: number) => void;
   export let retryDetail: () => void;
+  let previousRecord: number | null = null;
+  let detailPane: HTMLDivElement;
+  let backButton: HTMLButtonElement;
+  let listPosition: {data: ListResult; row: HTMLButtonElement; top: number} | undefined;
   $: page = data.page;
   $: driving = data.action === 'drives';
   $: rows = data.action === 'drives' ? data.drives : data.charges;
+  $: syncRecordScroll(id);
   const modeKeys = ['ac','dc','unknown'] as const;
   const chargeSeries = [{key:'power',label:'充电功率',unit:'kW'},{key:'soc',label:'电量',unit:'%'}] as const;
+
+  function openRecord(record: number, row: HTMLButtonElement) {
+    listPosition = {data, row, top:row.getBoundingClientRect().top};
+    selectRecord(record);
+  }
+
+  async function syncRecordScroll(record: number | null) {
+    if (record === previousRecord || typeof window === 'undefined') return;
+    previousRecord = record;
+    const position = listPosition;
+    await tick();
+    if (record !== id || !detailPane?.isConnected) return;
+
+    if (!window.matchMedia('(max-width: 760px)').matches) {
+      if (record !== null) detailPane.scrollTop = 0;
+    } else if (record !== null) {
+      backButton?.focus({preventScroll:true});
+      window.scrollTo(0, window.scrollY + detailPane.getBoundingClientRect().top - 12);
+    } else if (position?.data === data && position.row.isConnected) {
+      position.row.focus({preventScroll:true});
+      window.scrollTo(0, window.scrollY + position.row.getBoundingClientRect().top - position.top);
+    }
+  }
+
   function chargeRange(start: number | null, end: number | null, unit: '%' | 'km') {
     if (start == null && end == null) return '—';
     const endpoint = (value: number | null) => value == null ? '—' : fmt(Math.round(value)) + unit;
@@ -43,16 +73,16 @@
   <section class="tm-panel tm-records">
     <h2>{driving?'行程列表':'充电明细'}</h2>
     {#each rows as row (row.id)}
-      <button class="tm-record" class:selected={Number(id)===Number(row.id)} on:click={()=>selectRecord(row.id)}>
+      <button class="tm-record" class:selected={Number(id)===Number(row.id)} on:click={event=>openRecord(row.id,event.currentTarget)}>
         <span><strong>{#if 'distance' in row}{(row.from || '起点')+' → '+(row.to || '终点')}{:else}{row.address || '充电'}{#if row.mode==='dc'}{@render dcBolt()}{/if}{/if}</strong>
         <small>{when(row.start)} · {'distance' in row ? fmt(row.distance)+' km' : fmt(row.energy)+' kWh'}</small></span><Icon name="arrow" size={15}/>
       </button>
     {:else}<div class="tm-empty">所选范围内没有记录</div>{/each}
     {#if page>1 || data.hasMore}<div class="tm-paging"><button class="tm-btn" disabled={page<=1} on:click={()=>changePage(page-1)}>上一页</button><span>第 {page} 页</span><button class="tm-btn" disabled={!data.hasMore} on:click={()=>changePage(page+1)}>下一页</button></div>{/if}
   </section>
-  <div class="tm-detail tm-stack">
+  <div class="tm-detail tm-stack" bind:this={detailPane}>
     {#if detail?._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，详情保存于 {updatedAt(detail._cache.savedAt)}。</p>{/if}
-    {#if id}<button class="tm-btn tm-mobile" on:click={()=>selectRecord(null)}><Icon name="back" size={15}/> 返回列表</button>{/if}
+    {#if id}<button class="tm-btn tm-mobile" bind:this={backButton} on:click={()=>selectRecord(null)}><Icon name="back" size={15}/> 返回列表</button>{/if}
     {#if detailError}<section class="tm-panel"><p class="tm-msg error" role="alert">{detailError}</p><button class="tm-btn" on:click={retryDetail}>重试</button></section>
     {:else if detailBusy}<section class="tm-panel" role="status">读取详情中…</section>
     {:else if detail?.action === 'drive'}
@@ -74,5 +104,8 @@
 
 <style>
   .dc-bolt {display:inline-flex;align-items:center;height:1lh;vertical-align:top;margin-inline-start:.3em;color:var(--accent)}
+  @media(min-width:761px) {
+    .tm-detail {position:sticky;top:16px;min-width:0;max-height:calc(100dvh - 72px);overflow:auto}
+  }
 </style>
 
