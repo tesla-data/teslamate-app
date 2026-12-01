@@ -3,12 +3,12 @@ import { historicalBatteryEstimates, summarizeBattery } from './battery.ts';
 import { projections, type RowMap } from './rows.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
-  batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveRows,
+  batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveHistoryRows, driveRows,
   millis, overview, positions, stateHistory, updateHistory
 } from './queries.ts';
 
 const DAY = 86400000;
-const PAGE_SIZE = 50;
+const DRIVE_PAGE_SIZE = 20;
 const maxTime = 253402300799999;
 
 type UpdateRow = RowMap['updates'][number] & {version: string};
@@ -31,7 +31,7 @@ function integer(value: unknown, name: string, min: number, max: number): number
 function readRange(raw: DataParams, action: QueryAction) {
   const now = Date.now();
   const share = ['positions', 'trip'].includes(action);
-  const from = integer(raw.from ?? (share ? undefined : action === 'drives' ? now - 30 * DAY : 0), 'from', 0, maxTime);
+  const from = integer(raw.from ?? (share ? undefined : 0), 'from', 0, maxTime);
   const to = integer(raw.to ?? (share ? undefined : now), 'to', 1, maxTime);
   if (to <= from) throw new DataError(400, '结束时间须晚于开始时间');
   return { from, to };
@@ -101,14 +101,31 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
     const {updates} = await query({updates: updateHistory(car, readRange({to:raw.to}, action), cursor)});
     return {updates:validUpdates(updates)};
   }
-  const range = readRange(raw, action);
-  const interval = between('start_date', range.from, range.to);
   if (action === 'drives') {
     const page = integer(raw.page ?? 1, 'page', 1, 10000000);
-    const paging = 'LIMIT ' + (PAGE_SIZE + 1) + ' OFFSET ' + (page - 1) * PAGE_SIZE;
-    const { drives } = await query({ drives: driveRows(car, interval, paging) });
-    return { drives: drives.slice(0, PAGE_SIZE), hasMore: drives.length > PAGE_SIZE, page };
+    const zone = raw.timezone ?? 'UTC';
+    if (!/^[A-Za-z0-9_+/.-]+$/.test(zone)) throw new DataError(400,'统计时区无效');
+    const conditions: string[] = [];
+    if (raw.from != null || raw.to != null) {
+      const {from, to} = readRange(raw, action);
+      conditions.push(between('start_date', from, to));
+    }
+    if (raw.before != null) {
+      const before = integer(raw.before, 'before', 1, Number.MAX_SAFE_INTEGER);
+      const id = integer(raw.id, 'id', 1, 2147483647);
+      conditions.push(`(start_date, id) < (timestamp 'epoch' + interval '${before} microseconds', ${id})`);
+    }
+    const offset = raw.before == null && page > 1 ? ' OFFSET ' + (page - 1) * DRIVE_PAGE_SIZE : '';
+    const {driveHistory: drives} = await query({
+      driveHistory: driveHistoryRows(car, conditions.join(' AND ') || 'true', 'LIMIT ' + (DRIVE_PAGE_SIZE + 1) + offset, zone)
+    });
+    const hasMore = drives.length > DRIVE_PAGE_SIZE;
+    const last = drives[DRIVE_PAGE_SIZE - 1];
+    return {drives: drives.slice(0, DRIVE_PAGE_SIZE).map(({startMicros, ...drive}) => drive), hasMore, page,
+      ...(hasMore && last ? {next: {before: last.startMicros, id: last.id}} : {})};
   }
+  const range = readRange(raw, action);
+  const interval = between('start_date', range.from, range.to);
   if (action === 'positions' || action === 'trip') {
     if (action === 'positions' || range.to - range.from > 2 * DAY) {
       return query({ positions: positions(car, range, true) });

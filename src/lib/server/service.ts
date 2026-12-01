@@ -40,7 +40,7 @@ function milliseconds(value: unknown): number {
 
 function paramsFor(body: Body): DataParams {
   const params: DataParams = {};
-  for (const name of ['car', 'id', 'page'] as const) {
+  for (const name of ['car', 'id', 'page', 'before'] as const) {
     if (body[name] == null) continue;
     const n = Number(body[name]);
     if (!Number.isSafeInteger(n) || n <= 0) throw fail(400, '车辆或记录编号无效');
@@ -193,7 +193,7 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     return {ok:true};
   }
   const params = paramsFor(action === 'charges' ? {car:body.car} : body);
-  if (action === 'stats' && body.timezone != null) {
+  if ((action === 'stats' || action === 'drives') && body.timezone != null) {
     if (typeof body.timezone !== 'string') throw fail(400,'统计时区无效');
     try { params.timezone = new Intl.DateTimeFormat('en',{timeZone:body.timezone}).resolvedOptions().timeZone; }
     catch { throw fail(400,'统计时区无效'); }

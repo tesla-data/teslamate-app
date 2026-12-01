@@ -4,6 +4,7 @@ export interface DataParams {
   from?: number;
   to?: number;
   page?: number;
+  before?: number;
   timezone?: string;
 }
 
@@ -25,6 +26,12 @@ export interface Drive {
   duration: number | null;
   maxSpeed: number | null;
   maxPower: number | null;
+}
+
+export interface DriveHistoryRow extends Drive {
+  day: string;
+  dayDistance: number | null;
+  dayWhPerKm: number | null;
 }
 
 export type ChargeMode = 'ac' | 'dc' | 'unknown';
@@ -130,7 +137,7 @@ export type Cached<T> = T & { _cache?: CacheMeta };
 export interface DataMap {
   vehicles: { vehicles: Vehicle[] };
   overview: OverviewData;
-  drives: PageInfo & { drives: Drive[] };
+  drives: PageInfo & { drives: DriveHistoryRow[]; next?: {before: number; id: number} };
   drive: { drive: Drive; positions: Point[] };
   charges: { charges: Charge[] };
   charge: {

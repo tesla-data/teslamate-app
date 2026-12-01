@@ -20,6 +20,7 @@
   let view: ViewAction | 'settings' = 'overview', id: number | null = null, page=1;
   let data: PageResult | null = null, detail: DetailResult | null = null;
   let ready=false, connecting=false, loading=false, detailBusy=false;
+  let loadingMore=false, loadMoreError='';
   let error='', connectionError='', detailError='', shareOpen=false;
   let chargeRange: ChargeRange = 'all';
   let mobileNavOpen=false;
@@ -92,7 +93,6 @@
   }
   function changePage(value: number) {
     page=value;resetRecord();
-    if (view!=='charges') refresh();
   }
   function changeChargeRange(value: ChargeRange) {
     if (chargeRange===value) return;
@@ -172,7 +172,7 @@
     finally {if(detailController===abort) detailBusy=false}
   }
   async function refresh() {
-    queryController?.abort();data=null;error='';loading=false;loadDetail();
+    queryController?.abort();data=null;error='';loading=false;loadingMore=false;loadMoreError='';loadDetail();
     if (!connection || view==='settings' || !car) return;
     const profile = connection;
     const vehicleId = car;
@@ -181,15 +181,29 @@
     loading=true;
     try {
       const params: DataParams={car};
-      if (view==='drives') params.page=page;
-      if (view==='stats') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (view==='drives' || view==='stats') Object.assign(params,dayRange(start,end));
+      if (view==='drives' || view==='stats') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (view==='stats') Object.assign(params,dayRange(start,end));
       const result=await request(view,profile,params,abort.signal);
       if (abort.signal.aborted) return;
       data=result;
       if (result.action==='overview') saveOverview(profile.id,vehicleId,result);
     } catch(err) {if(!abort.signal.aborted) error=messageOf(err)}
     finally {if(queryController===abort) loading=false}
+  }
+  async function loadMoreDrives() {
+    if (view!=='drives' || !connection || car===null || data?.action!=='drives' || !data.next || loadingMore) return;
+    const current=data;
+    const abort=queryController=new AbortController();
+    loadingMore=true;loadMoreError='';
+    try {
+      const result=await request('drives',connection,{car, page:current.page+1, ...current.next,
+        timezone:Intl.DateTimeFormat().resolvedOptions().timeZone},abort.signal);
+      if (!abort.signal.aborted) data={...result, drives:[...current.drives,...result.drives]};
+    } catch(err) {
+      if (!abort.signal.aborted) loadMoreError=messageOf(err);
+    } finally {
+      if (queryController===abort) loadingMore=false;
+    }
   }
   onMount(()=>{
     showFullVin=localStorage.getItem(showFullVinKey)==='true';
@@ -253,7 +267,7 @@
               <button class="tm-btn" class:primary={chargeRange===value} type="button" aria-pressed={chargeRange===value} on:click={()=>changeChargeRange(value)}>{label}</button>
             {/each}
           </div>
-        {:else if view==='drives' || view==='stats'}
+        {:else if view==='stats'}
           <form class="tm-filters" on:submit|preventDefault={applyFilter}>
             <label>开始日期<input type="date" required bind:value={start}/></label><label>结束日期<input type="date" required min={start} bind:value={end}/></label><button class="tm-btn">应用筛选</button>
           </form>
@@ -263,7 +277,7 @@
           {#if loading && !data}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
             {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电记录' : '记录'}。</p>{/if}
-            {#if records}<Records data={records} {detail} {detailBusy} {detailError} {id} {connection} {car} {selectRecord} {changePage} retryDetail={loadDetail}/>
+            {#if records}<Records data={records} {detail} {detailBusy} {detailError} {id} {connection} {car} {selectRecord} {changePage} {loadingMore} {loadMoreError} {loadMoreDrives} retryDetail={loadDetail}/>
             {:else if data.action!=='drives' && data.action!=='charges'}
               <Dashboard {data} {vehicle} {showFullVin}
                 currentOdometer={data.action==='updates' ? loadOverview(connection.id,car)?.odometer ?? null : null}/>

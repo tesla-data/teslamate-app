@@ -9,12 +9,12 @@ const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZONE 'UTC'
 export const between = (field: string, from: number, to: number) =>
   `${field} >= ${dateAt(from)} AND ${field} < ${dateAt(to)}`;
 
-export function driveRows(car: number, condition: string, paging = '') {
+export function driveRows(car: number, condition: string, paging = '', extraColumns = '') {
   // Limit the driving rows before looking up labels, leave positions out of the list query.
   return `SELECT d.id, ${millis('d.start_date')} AS start, ${millis('d.end_date')} AS "end",
     d.distance, d.duration_min AS duration, d.speed_max AS "maxSpeed", d.power_max AS "maxPower",
     coalesce(g1.name, a1.name, a1.road, a1.city) AS "from",
-    coalesce(g2.name, a2.name, a2.road, a2.city) AS "to"
+    coalesce(g2.name, a2.name, a2.road, a2.city) AS "to"${extraColumns}
     FROM (SELECT * FROM drives WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}
           ORDER BY start_date DESC, id DESC ${paging}) d
     LEFT JOIN geofences g1 ON g1.id = d.start_geofence_id
@@ -22,6 +22,32 @@ export function driveRows(car: number, condition: string, paging = '') {
     LEFT JOIN addresses a1 ON a1.id = d.start_address_id
     LEFT JOIN addresses a2 ON a2.id = d.end_address_id
     ORDER BY d.start_date DESC, d.id DESC`;
+}
+
+export function driveHistoryRows(car: number, condition: string, paging: string, zone: string) {
+  return `WITH recent AS (
+    ${driveRows(car, condition, paging, ', d.start_date, ' + micros('d.start_date') + ' AS "startMicros"')}
+  ), dated AS (
+    SELECT recent.*, ((start_date AT TIME ZONE 'UTC') AT TIME ZONE '${zone}')::date AS local_day FROM recent
+  ), days AS (
+    SELECT day.local_day, totals.distance, totals.wh_per_km
+    FROM (SELECT DISTINCT local_day FROM dated) day
+    CROSS JOIN LATERAL (
+      SELECT sum(d.distance) AS distance,
+        1000 * sum(sample.energy) / nullif(sum(d.distance) FILTER (WHERE sample.energy IS NOT NULL), 0) AS wh_per_km
+      FROM drives d JOIN cars c ON c.id = d.car_id
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN d.distance > 0 AND c.efficiency > 0
+          AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
+          THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy
+      ) sample
+      WHERE d.car_id = ${car} AND d.end_date IS NOT NULL
+        AND d.start_date >= ((day.local_day::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC')
+        AND d.start_date < (((day.local_day + 1)::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC')
+    ) totals
+  ) SELECT dated.*, to_char(dated.local_day, 'YYYY-MM-DD') AS day,
+    days.distance AS "dayDistance", days.wh_per_km AS "dayWhPerKm"
+  FROM dated JOIN days USING (local_day) ORDER BY dated.start_date DESC, dated.id DESC`;
 }
 
 function chargerMode() {
