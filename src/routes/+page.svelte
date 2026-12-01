@@ -6,7 +6,7 @@
   import ShareForm from '$lib/ui/ShareForm.svelte';
   import Icon from '$lib/ui/Icon.svelte';
   import VehiclePicker from '$lib/ui/VehiclePicker.svelte';
-  import {chargePage,chargeRanges,type ChargeRange} from '$lib/ui/charge-history.ts';
+  import {CHARGE_BATCH_SIZE,chargeHistory,chargeRanges,type ChargeRange} from '$lib/ui/charge-history.ts';
   import {clearOverviews,loadOverview,saveOverview} from '$lib/ui/overview-cache.ts';
   import {nav,localDate,dayRange,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
   import type { Vehicle, DataParams } from '$lib/types.ts';
@@ -17,19 +17,23 @@
   let showFullVin=false;
   let profiles: Profile[] = [], connection: Profile | null = null;
   let vehicles: Vehicle[] = [], car: number | null = null;
-  let view: ViewAction | 'settings' = 'overview', id: number | null = null, page=1;
+  let view: ViewAction | 'settings' = 'overview', id: number | null = null;
   let data: PageResult | null = null, detail: DetailResult | null = null;
   let ready=false, connecting=false, loading=false, detailBusy=false;
   let loadingMore=false, loadMoreError='';
   let error='', connectionError='', detailError='';
   let chargeRange: ChargeRange = 'all';
+  let chargeLimit=CHARGE_BATCH_SIZE;
   let mobileNavOpen=false;
   let mobileNav: HTMLDivElement, mobileNavToggle: HTMLButtonElement;
   let pageHeading: HTMLDivElement;
   let start='', end='';
   let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
   const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
-  $: records = data?.action === 'charges' ? {...data,...chargePage(data.charges,chargeRange,page)}
+  $: matchingCharges = data?.action === 'charges' ? chargeHistory(data.charges,chargeRange) : null;
+  $: records = data?.action === 'charges' && matchingCharges ? {...data,
+    charges:matchingCharges.charges.slice(0,chargeLimit), totals:matchingCharges.totals,
+    hasMore:matchingCharges.charges.length>chargeLimit}
     : data?.action === 'drives' ? data : null;
   $: vehicle = vehicles.find(v=>Number(v.id)===Number(car));
   $: isSettings = !connection || view==='settings';
@@ -72,7 +76,7 @@
     mobileNavOpen=false;
     view=tab; id=record;
     if(tabChanged || force) {
-      page=1; defaults(); refresh();
+      defaults(); refresh();
     } else if(recordChanged) loadDetail();
   }
   function closeMobileNav() {
@@ -93,18 +97,15 @@
     history.replaceState(history.state,'','#'+view);
     detailController?.abort();detail=null;detailBusy=false;detailError='';
   }
-  function changePage(value: number) {
-    page=value;resetRecord();
-  }
   function changeChargeRange(value: ChargeRange) {
     if (chargeRange===value) return;
     chargeRange=value;
-    page=1;resetRecord();
+    chargeLimit=CHARGE_BATCH_SIZE;resetRecord();
   }
   function applyFilter() {
     try {dayRange(start,end)}
     catch(err){error=messageOf(err);return}
-    page=1;resetRecord();refresh();
+    resetRecord();refresh();
   }
   function remember(profile: Profile) {
     connection=profile;
@@ -133,7 +134,7 @@
       vehicles=found;car=selected ?? null;
       remember({...next,vehicles:found,car:selected});
       if (restored) {
-        if (changed) {resetRecord();page=1;refresh()}
+        if (changed) {resetRecord();refresh()}
       } else {
         if (goHome) history.replaceState(history.state,'','#overview');
         route(true);
@@ -160,7 +161,7 @@
     if (!connection || car===value) return;
     car=value;
     remember({...connection,car});
-    resetRecord();page=1;refresh();
+    resetRecord();refresh();
   }
   async function loadDetail() {
     detailController?.abort();detail=null;detailError='';detailBusy=false;
@@ -175,6 +176,7 @@
   }
   async function refresh() {
     queryController?.abort();data=null;error='';loading=false;loadingMore=false;loadMoreError='';loadDetail();
+    chargeLimit=CHARGE_BATCH_SIZE;
     if (!connection || view==='settings' || !car) return;
     const profile = connection;
     const vehicleId = car;
@@ -191,6 +193,10 @@
       if (result.action==='overview') saveOverview(profile.id,vehicleId,result);
     } catch(err) {if(!abort.signal.aborted) error=messageOf(err)}
     finally {if(queryController===abort) loading=false}
+  }
+  function loadMoreRecords() {
+    if (view==='charges' && records?.action==='charges' && records.hasMore) chargeLimit+=CHARGE_BATCH_SIZE;
+    if (view==='drives') void loadMoreDrives();
   }
   async function loadMoreDrives() {
     if (view!=='drives' || !connection || car===null || data?.action!=='drives' || !data.next || loadingMore) return;
@@ -280,7 +286,10 @@
           {#if loading && !data}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
             {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电记录' : '记录'}。</p>{/if}
-            {#if records}<Records data={records} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {changePage} {loadingMore} {loadMoreError} {loadMoreDrives} retryDetail={loadDetail}/>
+            {#if records}
+              {#key records.action==='charges' ? chargeRange : records.action}
+                <Records data={records} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
+              {/key}
             {:else if data.action!=='drives' && data.action!=='charges'}
               <Dashboard {data} {vehicle} {showFullVin}
                 currentOdometer={data.action==='updates' ? loadOverview(connection.id,car)?.odometer ?? null : null}/>

@@ -66,7 +66,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
 .tm-record strong,.tm-record small {display:block}
 .tm-record strong {font-size:14px;line-height:1.55;overflow-wrap:anywhere}
 .tm-record small {font-size:12px;color:var(--muted);margin-top:3px}
-.tm-paging {display:flex;align-items:center;justify-content:space-between;gap:7px;margin-top:14px;color:var(--muted);font-size:13px}
 .tm-rows {width:100%;border-collapse:collapse;font-size:14px}
 .tm-rows td,.tm-rows th {padding:11px 5px;text-align:left;border-bottom:1px solid var(--line)}
 .tm-rows th {color:var(--muted);font-size:12px;font-weight:550}

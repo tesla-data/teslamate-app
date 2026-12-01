@@ -15,16 +15,14 @@
   export let id: number | null;
   export let pageHeading: HTMLDivElement;
   export let selectRecord: (id: number | null) => void;
-  export let changePage: (page: number) => void;
   export let loadingMore: boolean;
   export let loadMoreError: string;
-  export let loadMoreDrives: () => void;
+  export let loadMoreRecords: () => void;
   export let retryDetail: () => void;
   let previousRecord: number | null = null;
   let detailPane: HTMLDivElement;
   let backButton: HTMLButtonElement;
-  let listPosition: {data: ListResult; row: HTMLButtonElement; top: number} | undefined;
-  $: page = data.page;
+  let listPosition: {row: HTMLButtonElement; top: number} | undefined;
   $: driving = data.action === 'drives';
   $: days = data.action === 'drives' ? groupByDay(data.drives) : [];
   $: syncRecordScroll(id);
@@ -43,14 +41,14 @@
 
   function watchListEnd(node: HTMLDivElement) {
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) loadMoreDrives();
+      if (node.isConnected && entries.some(entry => entry.isIntersecting)) loadMoreRecords();
     });
     observer.observe(node);
     return {destroy: () => observer.disconnect()};
   }
 
   function openRecord(record: number, row: HTMLButtonElement) {
-    listPosition = {data, row, top:row.getBoundingClientRect().top};
+    listPosition = {row, top:row.getBoundingClientRect().top};
     selectRecord(record);
   }
 
@@ -67,7 +65,7 @@
       backButton?.focus({preventScroll:true});
       const top = driving ? pageHeading : detailPane;
       window.scrollTo(0, window.scrollY + top.getBoundingClientRect().top - 12);
-    } else if (position?.row.isConnected && (driving || position.data === data)) {
+    } else if (position?.row.isConnected) {
       position.row.focus({preventScroll:true});
       window.scrollTo(0, window.scrollY + position.row.getBoundingClientRect().top - position.top);
     }
@@ -104,14 +102,6 @@
           </button>
         {/each}
       {:else}<div class="tm-empty">暂无驾驶行程</div>{/each}
-      {#if loadMoreError}
-        <p class="tm-msg error" role="alert">{loadMoreError}</p>
-        <button class="tm-btn" on:click={loadMoreDrives}>重试</button>
-      {:else if loadingMore}
-        <p class="tm-msg" role="status">正在加载更多行程…</p>
-      {:else if data.next}
-        <div class="list-end" use:watchListEnd aria-hidden="true"></div>
-      {/if}
     {:else}
       {#each data.charges as row (row.id)}
         <button class="tm-record" class:selected={id===row.id} on:click={event=>openRecord(row.id,event.currentTarget)}>
@@ -119,7 +109,16 @@
           <small>{when(row.start)} · {fmt(row.energy)} kWh{#if row.duration != null}{' · ' + minutes(row.duration)}{/if}</small></span><Icon name="arrow" size={15}/>
         </button>
       {:else}<div class="tm-empty">所选范围内没有记录</div>{/each}
-      {#if page>1 || data.hasMore}<div class="tm-paging"><button class="tm-btn" disabled={page<=1} on:click={()=>changePage(page-1)}>上一页</button><span>第 {page} 页</span><button class="tm-btn" disabled={!data.hasMore} on:click={()=>changePage(page+1)}>下一页</button></div>{/if}
+    {/if}
+    {#if loadMoreError}
+      <p class="tm-msg error" role="alert">{loadMoreError}</p>
+      <button class="tm-btn" on:click={loadMoreRecords}>重试</button>
+    {:else if loadingMore}
+      <p class="tm-msg" role="status">正在加载更多行程…</p>
+    {:else if data.action === 'drives' ? data.next : data.hasMore}
+      {#key data.action === 'drives' ? data.page : data.charges.length}
+        <div class="list-end" use:watchListEnd aria-hidden="true"></div>
+      {/key}
     {/if}
   </section>
   <div class="tm-detail tm-stack" bind:this={detailPane}>

@@ -1,14 +1,13 @@
-import type { Charge, ChargeMode, PageInfo } from '../types.ts';
+import type { Charge } from '../types.ts';
 
 export const chargeRanges = [
   ['all', '全部'], ['7', '7天'], ['30', '30天'], ['year', '今年']
 ] as const;
 export type ChargeRange = typeof chargeRanges[number][0];
 
-const PAGE_SIZE = 50;
+export const CHARGE_BATCH_SIZE = 50;
 
-export function chargePage(charges: Charge[], range: ChargeRange, page: number, now = new Date()):
-  PageInfo & {charges: Charge[]; totals: Record<ChargeMode | 'total', number>} {
+export function chargeHistory(charges: Charge[], range: ChargeRange, now = new Date()) {
   let matching = charges;
   if (range !== 'all') {
     const year = now.getFullYear(), month = now.getMonth(), day = now.getDate();
@@ -23,7 +22,5 @@ export function chargePage(charges: Charge[], range: ChargeRange, page: number, 
       totals.total += energy;
     }
   }
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(matching.length / PAGE_SIZE)));
-  return {page:currentPage, hasMore:matching.length > currentPage * PAGE_SIZE, totals,
-    charges:matching.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)};
+  return {charges:matching, totals};
 }

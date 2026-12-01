@@ -1,5 +1,5 @@
 import type {Cached, DataAction, DataMap, DataParams, Vehicle} from '$lib/types.ts';
-import type { chargePage } from './charge-history.ts';
+import type { chargeHistory } from './charge-history.ts';
 
 export interface Profile {
   id: string;
@@ -20,7 +20,7 @@ type RequestParams<A> = A extends 'share' ? ShareParams : A extends 'revoke' ? {
 export type ViewAction = typeof nav[number][0];
 export type PageResult = ResponseMap[ViewAction];
 export type DashboardResult = ResponseMap[Exclude<ViewAction,'drives' | 'charges'>];
-export type ListResult = ResponseMap['drives'] | (ResponseMap['charges'] & ReturnType<typeof chargePage>);
+export type ListResult = ResponseMap['drives'] | (ResponseMap['charges'] & ReturnType<typeof chargeHistory> & {hasMore: boolean});
 export type DetailResult = ResponseMap['drive' | 'charge'];
 
 export function isObject(value: unknown): value is Record<string, unknown> {
