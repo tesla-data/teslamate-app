@@ -79,12 +79,15 @@ test('day detail uses indexed observations and includes records overlapping midn
   const {source, requests} = fixture({
     observations:[{id:1,micros:1000999,lat:0,lon:0,driveId:9,available:2},{id:2,micros:1100000,lat:0,lon:0,driveId:9,available:2}],
     markers:[{records:JSON.stringify([marker])}],
-    drives:[{records:'[{"id":9,"start":900,"end":1100,"distance":1}]'}], charges:[{records:'[]'}]
+    drives:[{records:'[{"id":9,"start":900,"end":1100,"distance":1,"duration":2,"energy":"0.15"}]'}], charges:[{records:'[]'}]
   });
   const day = await queryData('statsDay',{car:7,from:1000,to:2000},source);
   assert.deepEqual(day.positions, [{time:1000,lat:0,lon:0,driveId:9},{time:1100,lat:0,lon:0,driveId:9}]);
   assert.deepEqual(day.markers,[marker]);
   assert.equal(day.drives[0].start,900);
+  assert.equal(day.drives[0].duration,2);
+  assert.equal(day.drives[0].energy,0.15);
+  assert.match(requests.find(q=>q.refId==='drives')!.rawSql, /\* c\.efficiency END AS energy/);
   const observationSql = requests.find(q=>q.refId==='observations')!.rawSql;
   assert.match(observationSql, /AND ideal_battery_range_km IS NOT NULL/i);
   assert.doesNotMatch(observationSql, /avg\(/i);
@@ -164,14 +167,18 @@ test('exactly two days includes detailed series and one millisecond longer fetch
 test('driving history returns twenty records, a precise cursor and full-day totals', async () => {
   const {source, requests} = fixture({driveHistory: Array.from({length: 21}, (_, offset) => ({
     id: 100 - offset, start: 1700000000000, end: 1700000010000, startMicros: 1700000000000001,
-    day: '2023-11-15', dayDistance: '58.2', dayWhPerKm: '142.5'
+    day: '2023-11-15', dayDistance: '58.2', dayWhPerKm: '142.5',
+    duration: '12', energy: offset === 1 ? 0 : offset === 2 ? null : '1.5'
   }))});
   const result = await queryData('drives', {car: 1, timezone: 'Asia/Shanghai'}, source);
   assert.equal(result.drives.length, 20);
   assert.deepEqual(result.next, {before: 1700000000000001, id: 81});
+  assert.deepEqual(result.drives.slice(0, 3).map(({duration, energy}) => [duration, energy]),
+    [[12, 1.5], [12, 0], [12, null]]);
   assert.deepEqual(result.drives.map(({day, dayDistance, dayWhPerKm}) => [day, dayDistance, dayWhPerKm]),
     Array.from({length: 20}, () => ['2023-11-15', 58.2, 142.5]));
   assert.match(requests[0].rawSql, /LIMIT 21/);
+  assert.match(requests[0].rawSql, /\* c\.efficiency END AS energy/);
   assert.match(requests[0].rawSql, /AT TIME ZONE 'Asia\/Shanghai'/);
   assert.doesNotMatch(requests[0].rawSql, /WHERE car_id = 1 AND end_date IS NOT NULL AND start_date >=/);
   await queryData('drives', {car: 1, page: 2, ...result.next}, source);

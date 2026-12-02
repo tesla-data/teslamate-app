@@ -36,7 +36,7 @@ const overview = projection({
 });
 const drive = projection({
   id: number, start: number, end: number, from: nullableText, to: nullableText,
-  distance: nullableNumber, duration: nullableNumber, maxSpeed: nullableNumber, maxPower: nullableNumber
+  distance: nullableNumber, duration: nullableNumber, energy: nullableNumber, maxSpeed: nullableNumber, maxPower: nullableNumber
 });
 const charge = projection({
   id: number, start: number, end: number, mode, energy: nullableNumber, meterEnergy: nullableNumber,
@@ -61,7 +61,7 @@ export const projections = {
   observations: projection({id:number, micros:number, lat:number, lon:number, driveId:nullableNumber, available:number}),
   vehicles: projection({ id: number, name: text, model: nullableText, ratedWhPerKm: nullableNumber }),
   overview, latest: projection({ efficiency: nullableNumber, soc: nullableNumber, range: nullableNumber }), drives: drive, charges: charge,
-  drive: (row: GrafanaRow) => ({...drive(row), energy: nullableNumber(row.energy), averageSpeed: nullableNumber(row.averageSpeed),
+  drive: (row: GrafanaRow) => ({...drive(row), averageSpeed: nullableNumber(row.averageSpeed),
     startSoc: nullableNumber(row.startSoc), endSoc: nullableNumber(row.endSoc),
     startRatedRange: nullableNumber(row.startRatedRange), endRatedRange: nullableNumber(row.endRatedRange),
     startOdometer: nullableNumber(row.startOdometer), endOdometer: nullableNumber(row.endOdometer)}),

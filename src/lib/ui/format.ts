@@ -1,4 +1,4 @@
-import type {Cached, DataAction, DataMap, DataParams, Vehicle} from '$lib/types.ts';
+import type {Cached, DataAction, DataMap, DataParams, Drive, Vehicle} from '$lib/types.ts';
 import type { chargeHistory } from './charge-history.ts';
 
 export interface Profile {
@@ -51,6 +51,9 @@ const stampOptions = { month:'short', day:'numeric', hour:'2-digit', minute:'2-d
 const stamp = new Intl.DateTimeFormat('zh-CN', stampOptions);
 const stampWithYear = new Intl.DateTimeFormat('zh-CN', { ...stampOptions, year:'numeric' });
 export const fmt = (value: OptionalNumber) => value == null || !Number.isFinite(value) ? '—' : number.format(value);
+export function driveWhPerKm({distance, energy}: Pick<Drive, 'distance' | 'energy'>) {
+  return energy != null && distance != null && distance > 0 ? energy * 1000 / distance : null;
+}
 export function metricRange(start: OptionalNumber, end: OptionalNumber, unit: '%' | 'km') {
   if (start == null && end == null) return '—';
   const endpoint = (value: OptionalNumber) => value == null ? '—' : fmt(Math.round(value)) + unit;

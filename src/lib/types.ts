@@ -24,6 +24,7 @@ export interface Drive {
   to: string | null;
   distance: number | null;
   duration: number | null;
+  energy?: number | null;
   maxSpeed: number | null;
   maxPower: number | null;
 }
@@ -35,7 +36,6 @@ export interface DriveHistoryRow extends Drive {
 }
 
 export interface DriveDetail extends Drive {
-  energy?: number | null;
   averageSpeed?: number | null;
   startSoc?: number | null;
   endSoc?: number | null;

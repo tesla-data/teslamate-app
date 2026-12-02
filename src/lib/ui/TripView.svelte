@@ -3,7 +3,7 @@
   import Chart from '$lib/Chart.svelte';
   import ChargeCurve from './ChargeCurve.svelte';
   import Metrics from './Metrics.svelte';
-  import {fmt,localDate,metricRange,when,minutes} from './format.ts';
+  import {driveWhPerKm,fmt,localDate,metricRange,when,minutes} from './format.ts';
   import './ui.css';
   import type { TripData } from '$lib/types.ts';
   export let data: TripData;
@@ -33,14 +33,13 @@
 <div class="tm-stack">
   {#if !mapOnly && data.drive}
     {@const drive = data.drive}
-    {@const whPerKm = drive.energy != null && drive.distance != null && drive.distance > 0 ? drive.energy * 1000 / drive.distance : null}
     {@const odometer = metricRange(drive.startOdometer,drive.endOdometer,'km')}
     <section class="tm-panel drive-summary">
       <h2>{drive.from || '起点'} → {drive.to || '终点'}</h2>
       <Metrics smallerRangeEnd items={[
         ['行驶里程',fmt(drive.distance),'km'],
         ['时长',minutes(drive.duration)],
-        ['能耗',fmt(whPerKm),'Wh/km'],
+        ['能耗',fmt(driveWhPerKm(drive)),'Wh/km'],
         ['均速',fmt(drive.averageSpeed),'km/h'],
         ['电量',metricRange(drive.startSoc,drive.endSoc,'%')],
         ['表显里程',metricRange(drive.startRatedRange,drive.endRatedRange,'km')]

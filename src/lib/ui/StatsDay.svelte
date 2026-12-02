@@ -1,6 +1,6 @@
 <script lang="ts">
   import type {PeriodStat,Point,Drive,Charge,StatMarker} from '../types.ts';
-  import {fmt,minutes,localDate} from './format.ts';
+  import {driveWhPerKm,fmt,minutes,localDate} from './format.ts';
   import Icon from './Icon.svelte';
   import StatsMap from './StatsMap.svelte';
   import StatsMode from './StatsMode.svelte';
@@ -32,7 +32,7 @@
     const routes = drives.map(drive => ({
       kind:'drive' as const, id:drive.id, start:drive.start, end:drive.end,
       title:(drive.from || '起点') + ' → ' + (drive.to || '终点'),
-      metric:fmt(drive.distance) + ' km', duration:drive.duration
+      metric:fmt(drive.distance) + ' km', duration:drive.duration, whPerKm:driveWhPerKm(drive)
     }));
     const sessions = charges.map(charge => ({
       kind:'charge' as const, id:charge.id, start:charge.start, end:charge.end,
@@ -61,7 +61,7 @@
               <span class="event-text">
                 <span class="event-time"><b>{event.kind === 'charge' ? '充电' : '行驶'}</b> {timeLabel(event.start,day)} – {timeLabel(event.end,day)}</span>
                 <strong>{event.title}</strong>
-                <small>{event.metric}{#if event.duration != null} · {minutes(event.duration)}{/if}</small>
+                <small>{event.metric}{#if event.kind === 'drive' || event.duration != null} · {minutes(event.duration)}{/if}{#if event.kind === 'drive'} · {fmt(event.whPerKm)} Wh/km{/if}</small>
               </span>
               <Icon name="arrow" size={14}/>
             </button>

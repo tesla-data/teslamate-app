@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { readProfile, updatedAt, when } from '../src/lib/ui/format.ts';
+import { driveWhPerKm, readProfile, updatedAt, when } from '../src/lib/ui/format.ts';
+
+test('drive consumption preserves zero and requires energy and positive distance', () => {
+  expect(driveWhPerKm({distance:10, energy:1.5})).toBe(150);
+  expect(driveWhPerKm({distance:10, energy:0})).toBe(0);
+  expect(driveWhPerKm({distance:10})).toBeNull();
+  expect(driveWhPerKm({distance:0, energy:1.5})).toBeNull();
+});
 
 test('restoring a vehicle cache retains rated Wh/km and accepts older profiles', () => {
   const vehicles = [

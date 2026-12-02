@@ -4,7 +4,7 @@
   import ChargeDetail from './ChargeDetail.svelte';
   import Icon from './Icon.svelte';
   import type {DriveHistoryRow} from '$lib/types.ts';
-  import {fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
+  import {driveWhPerKm,fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
   export let data: ListResult;
   export let detail: DetailResult | null;
   export let detailError: string;
@@ -95,7 +95,7 @@
         {#each rows as row (row.id)}
           <button class="tm-record" class:selected={id===row.id} on:click={event=>openRecord(row.id,event.currentTarget)}>
             <span><strong>{row.from || '起点'} → {row.to || '终点'}</strong>
-            <small>{driveTime.format(row.start)} · {fmt(row.distance)} km</small></span><Icon name="arrow" size={15}/>
+            <small>{driveTime.format(row.start)} · {fmt(row.distance)} km · {minutes(row.duration)} · {fmt(driveWhPerKm(row))} Wh/km</small></span><Icon name="arrow" size={15}/>
           </button>
         {/each}
       {:else}<div class="tm-empty">暂无行程记录</div>{/each}
