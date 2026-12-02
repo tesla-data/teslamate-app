@@ -3,7 +3,7 @@
   import Chart from '$lib/Chart.svelte';
   import ChargeCurve from './ChargeCurve.svelte';
   import Metrics from './Metrics.svelte';
-  import {driveWhPerKm,fmt,localDate,metricRange,when,minutes} from './format.ts';
+  import {celsius,driveWhPerKm,fmt,localDate,metricRange,when,minutes} from './format.ts';
   import './ui.css';
   import type { TripData } from '$lib/types.ts';
   export let data: TripData;
@@ -33,9 +33,15 @@
 <div class="tm-stack">
   {#if !mapOnly && data.drive}
     {@const drive = data.drive}
+    {@const startTemperature = positions[0]?.temperature}
+    {@const endTemperature = positions.at(-1)?.temperature}
     {@const odometer = metricRange(drive.startOdometer,drive.endOdometer,'km')}
     <section class="tm-panel drive-summary">
-      <h2>{drive.from || '起点'} → {drive.to || '终点'}</h2>
+      <h2>
+        {drive.from || '起点'}{#if startTemperature != null}<small>&nbsp;{celsius(startTemperature)}</small>{/if}
+        →
+        {drive.to || '终点'}{#if endTemperature != null}<small>&nbsp;{celsius(endTemperature)}</small>{/if}
+      </h2>
       <Metrics smallerRangeEnd items={[
         ['行驶里程',fmt(drive.distance),'km'],
         ['时长',minutes(drive.duration)],
@@ -79,6 +85,7 @@
 
 <style>
   .drive-summary {container:drive-summary / inline-size}
+  .drive-summary h2 small {font-size:.75em;font-weight:400}
   .drive-meta {display:flex;flex-wrap:wrap;gap:2px 12px}
   .drive-summary :global(.tm-metrics) {grid-template-columns:repeat(2,minmax(0,1fr))}
   .drive-summary :global(.tm-metric) {padding:11px 9px;overflow-wrap:anywhere}
