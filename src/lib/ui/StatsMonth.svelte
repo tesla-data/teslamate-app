@@ -1,6 +1,6 @@
 <script lang="ts">
   import type {PeriodStat,FootprintCell,StatMarker} from '../types.ts';
-  import {fmt,localDate} from './format.ts';
+  import {celsius,fmt,localDate} from './format.ts';
   import Icon from './Icon.svelte';
   import StatsMap from './StatsMap.svelte';
   import StatsMode from './StatsMode.svelte';
@@ -45,7 +45,7 @@
       {#each orderedDays as row (row.period)}
         <button type="button" class="date-row" on:click={() => onDay(row.period,false)}>
           <span class="date"><strong>{Number(row.period.slice(-2))} 日</strong><small>{weekday.format(new Date(row.period + 'T12:00:00'))}</small></span>
-          <span class="activity"><strong>{fmt(row.distance)} <small>km</small></strong><small>行程 {row.drives} · 充电 {row.charges}</small></span>
+          <span class="activity"><strong>{fmt(row.distance)} <small>km</small></strong><small>行程 {row.drives} · 充电 {row.charges} · 日均气温 {celsius(row.averageOutsideTemperature)}</small></span>
           <Icon name="arrow" size={14}/>
         </button>
       {:else}

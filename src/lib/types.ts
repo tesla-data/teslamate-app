@@ -33,6 +33,7 @@ export interface DriveHistoryRow extends Drive {
   day: string;
   dayDistance: number | null;
   dayWhPerKm: number | null;
+  dayAverageOutsideTemperature: number | null;
 }
 
 export interface DriveDetail extends Drive {
@@ -140,6 +141,7 @@ export interface PeriodStat {
   charges: number;
   chargeEnergy: number | null;
   whPerKm: number | null;
+  averageOutsideTemperature: number | null;
 }
 export interface FootprintCell { cell: string; time: number }
 export interface StatMarker {

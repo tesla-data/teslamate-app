@@ -53,7 +53,7 @@ const chargePoint = projection({
 });
 export const projections = {
   periods: projection({ period:text, drives:number, distance:number, duration:number, charges:number,
-    chargeEnergy:nullableNumber, whPerKm:nullableNumber }),
+    chargeEnergy:nullableNumber, whPerKm:nullableNumber, averageOutsideTemperature:nullableNumber }),
   markers: projection({kind:(value): StatMarker['kind'] => {
     if (value === 'start' || value === 'end' || value === 'charge') return value;
     throw new DataError(502, 'Grafana 地图标记类型无效');
@@ -66,7 +66,8 @@ export const projections = {
     startRatedRange: nullableNumber(row.startRatedRange), endRatedRange: nullableNumber(row.endRatedRange),
     startOdometer: nullableNumber(row.startOdometer), endOdometer: nullableNumber(row.endOdometer)}),
   driveHistory: (row: GrafanaRow) => ({...drive(row), startMicros: number(row.startMicros), day: text(row.day),
-    dayDistance: nullableNumber(row.dayDistance), dayWhPerKm: nullableNumber(row.dayWhPerKm)}),
+    dayDistance: nullableNumber(row.dayDistance), dayWhPerKm: nullableNumber(row.dayWhPerKm),
+    dayAverageOutsideTemperature: nullableNumber(row.dayAverageOutsideTemperature)}),
   charge: (row: GrafanaRow) => ({ ...charge(row),
     startRatedRange: nullableNumber(row.startRatedRange), endRatedRange: nullableNumber(row.endRatedRange),
     averageOutsideTemperature: nullableNumber(row.averageOutsideTemperature),

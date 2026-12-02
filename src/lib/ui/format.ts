@@ -51,6 +51,7 @@ const stampOptions = { month:'short', day:'numeric', hour:'2-digit', minute:'2-d
 const stamp = new Intl.DateTimeFormat('zh-CN', stampOptions);
 const stampWithYear = new Intl.DateTimeFormat('zh-CN', { ...stampOptions, year:'numeric' });
 export const fmt = (value: OptionalNumber) => value == null || !Number.isFinite(value) ? '—' : number.format(value);
+export const celsius = (value: OptionalNumber) => value == null || !Number.isFinite(value) ? '—' : fmt(value) + '\u00a0°C';
 export function driveWhPerKm({distance, energy}: Pick<Drive, 'distance' | 'energy'>) {
   return energy != null && distance != null && distance > 0 ? energy * 1000 / distance : null;
 }

@@ -44,12 +44,25 @@ function fixture(tables: Record<string, FixtureRows | ((sql: string) => FixtureR
 
 test('monthly history decodes charging-only months and uses the requested local calendar', async () => {
   const {source, requests} = fixture({periods:[{records:JSON.stringify([
-    {period:'2026-02', distance:0, duration:0, drives:0, charges:2, chargeEnergy:'34.5', whPerKm:null}
+    {period:'2026-02', distance:0, duration:0, drives:0, charges:2, chargeEnergy:'34.5', whPerKm:null, averageOutsideTemperature:'-2.5'}
   ])}]});
   const {months} = await queryData('statsMonths', {car:7, timezone:'Asia/Shanghai'}, source);
-  assert.deepEqual(months, [{period:'2026-02', distance:0, duration:0, drives:0, charges:2, chargeEnergy:34.5, whPerKm:null}]);
+  assert.deepEqual(months, [{period:'2026-02', distance:0, duration:0, drives:0, charges:2, chargeEnergy:34.5, whPerKm:null,
+    averageOutsideTemperature:-2.5}]);
   assert.match(requests[0].rawSql, /charging_processes/);
   assert.match(requests[0].rawSql, /AT TIME ZONE 'Asia\/Shanghai'/);
+  assert.match(requests[0].rawSql, /avg\(outside_temp\)/i);
+});
+
+test('month day summaries use local temperature buckets and keep zero distinct from missing readings', async () => {
+  const {source, requests} = fixture({periods:[{records:JSON.stringify([
+    {period:'2026-03-02', distance:0, duration:0, drives:0, charges:1, averageOutsideTemperature:'0'},
+    {period:'2026-03-01', distance:2, duration:5, drives:1, charges:0}
+  ])}]});
+  const {days} = await queryData('statsMonthDays', {car:7, from:0, to:60000, timezone:'Asia/Shanghai'}, source);
+  assert.deepEqual(days.map(row => row.averageOutsideTemperature), [0, null]);
+  assert.match(requests[0].rawSql, /date_trunc\('day', \(date AT TIME ZONE 'UTC'\) AT TIME ZONE 'Asia\/Shanghai'\)/i);
+  assert.match(requests[0].rawSql, /avg\(outside_temp\)/i);
 });
 
 test('month lists avoid the positions query and footprints aggregate 20-second buckets in one Grafana response', async () => {
@@ -168,7 +181,7 @@ test('driving history returns twenty records, a precise cursor and full-day tota
   const {source, requests} = fixture({driveHistory: Array.from({length: 21}, (_, offset) => ({
     id: 100 - offset, start: 1700000000000, end: 1700000010000, startMicros: 1700000000000001,
     day: '2023-11-15', dayDistance: '58.2', dayWhPerKm: '142.5',
-    duration: '12', energy: offset === 1 ? 0 : offset === 2 ? null : '1.5'
+    duration: '12', energy: offset === 1 ? 0 : offset === 2 ? null : '1.5', dayAverageOutsideTemperature: '3.5'
   }))});
   const result = await queryData('drives', {car: 1, timezone: 'Asia/Shanghai'}, source);
   assert.equal(result.drives.length, 20);
@@ -178,6 +191,8 @@ test('driving history returns twenty records, a precise cursor and full-day tota
   assert.deepEqual(result.drives.map(({day, dayDistance, dayWhPerKm}) => [day, dayDistance, dayWhPerKm]),
     Array.from({length: 20}, () => ['2023-11-15', 58.2, 142.5]));
   assert.match(requests[0].rawSql, /LIMIT 21/);
+  assert.equal(result.drives[0].dayAverageOutsideTemperature, 3.5);
+  assert.match(requests[0].rawSql, /avg\(outside_temp\)/i);
   assert.match(requests[0].rawSql, /\* c\.efficiency END AS energy/);
   assert.match(requests[0].rawSql, /AT TIME ZONE 'Asia\/Shanghai'/);
   assert.doesNotMatch(requests[0].rawSql, /WHERE car_id = 1 AND end_date IS NOT NULL AND start_date >=/);

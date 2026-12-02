@@ -1,7 +1,7 @@
 import { latLngToCell } from 'h3-js';
 import type { GrafanaSource, Point } from '../types.ts';
 import { connectGrafana, DataError, type GrafanaRow } from './grafana.ts';
-import { between, chargeRows, dateAt, driveRows, micros } from './queries.ts';
+import { between, chargeRows, dateAt, driveRows, micros, outsideTemperatureSamples } from './queries.ts';
 import { projections, type RowMap } from './rows.ts';
 
 type Range = {from:number; to:number};
@@ -32,15 +32,21 @@ function periodRows(car: number, zone: string, range: Range, grain: 'day' | 'mon
       ${bucket(`greatest(s.start_date, ${dateAt(range.from)})`)},
       ${bucket(`least(s.end_date, ${dateAt(range.to)} - interval '1 microsecond')`)},
       interval '1 ${grain}') AS periods(period)
-  ) SELECT to_char(period, '${grain === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
+  ), temperatures AS (
+    SELECT ${bucket('date')} AS period, avg(outside_temp) AS average
+    FROM (${outsideTemperatureSamples(car, between('date', range.from, range.to))}) samples
+    GROUP BY 1
+  ) SELECT to_char(activity.period, '${grain === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
     coalesce(sum(distance) FILTER (WHERE starts), 0) AS distance,
     coalesce(sum(duration) FILTER (WHERE starts), 0) AS duration,
     count(*) FILTER (WHERE starts AND kind = 'drive') AS drives,
     count(*) FILTER (WHERE starts AND kind = 'charge') AS charges,
     CASE WHEN count(*) FILTER (WHERE starts AND kind = 'charge') = 0 THEN 0
          ELSE sum(added) FILTER (WHERE starts) END AS "chargeEnergy",
-    1000 * sum(energy) FILTER (WHERE starts) / nullif(sum(distance) FILTER (WHERE starts AND energy IS NOT NULL), 0) AS "whPerKm"
-  FROM activity GROUP BY activity.period ORDER BY activity.period DESC`;
+    1000 * sum(energy) FILTER (WHERE starts) / nullif(sum(distance) FILTER (WHERE starts AND energy IS NOT NULL), 0) AS "whPerKm",
+    temperatures.average AS "averageOutsideTemperature"
+  FROM activity LEFT JOIN temperatures USING (period)
+  GROUP BY activity.period, temperatures.average ORDER BY activity.period DESC`;
 }
 
 function markerRows(car: number, range: Range) {
