@@ -22,7 +22,8 @@ export function loadOverview(profile: string, car: number): Overview | null {
   if (['state', 'trim', 'version', 'vin'].some(field =>
     data[field] != null && typeof data[field] !== 'string'
   )) return null;
-  if (['soc', 'range', 'temperature', 'time', 'odometer', 'climateSetting', 'insideTemperature'].some(field =>
+  if (['soc', 'range', 'temperature', 'time', 'odometer', 'climateSetting', 'insideTemperature',
+    'pressureFL', 'pressureFR', 'pressureRL', 'pressureRR'].some(field =>
     data[field] != null && !Number.isFinite(data[field])
   )) return null;
   return {...data, action: 'overview', stateHistory: readHistory(data.stateHistory)};

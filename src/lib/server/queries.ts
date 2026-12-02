@@ -240,7 +240,16 @@ export function batteryRange(car: number) {
 }
 
 export function overview(car: number) {
-  return `${latestReadings(car)} SELECT
+  return `${latestReadings(car)}, latest_tire_pressure AS (
+    SELECT tpms_pressure_fl AS "pressureFL", tpms_pressure_fr AS "pressureFR",
+      tpms_pressure_rl AS "pressureRL", tpms_pressure_rr AS "pressureRR"
+    FROM positions WHERE drive_id = (
+      SELECT id FROM drives WHERE car_id = ${car} AND end_date IS NOT NULL AND distance > 1
+      ORDER BY end_date DESC, id DESC LIMIT 1
+    ) AND (tpms_pressure_fl IS NOT NULL OR tpms_pressure_fr IS NOT NULL
+      OR tpms_pressure_rl IS NOT NULL OR tpms_pressure_rr IS NOT NULL)
+    ORDER BY date DESC, id DESC LIMIT 1
+  ) SELECT
     (SELECT state FROM states WHERE car_id = ${car} ORDER BY start_date DESC LIMIT 1) AS state,
     (SELECT version FROM updates WHERE car_id = ${car} AND end_date IS NOT NULL AND version IS NOT NULL
       ORDER BY start_date DESC, id DESC LIMIT 1) AS version,
@@ -248,8 +257,8 @@ export function overview(car: number) {
     (SELECT odometer FROM latest_position) AS odometer, ${millis('reading.date')} AS time,
     (SELECT driver_temp_setting FROM latest_position) AS "climateSetting",
     (SELECT inside_temp FROM latest_position) AS "insideTemperature",
-    reading.soc, reading.range, reading.temperature
-    FROM cars car LEFT JOIN reading ON true WHERE car.id = ${car}`;
+    reading.soc, reading.range, reading.temperature, latest_tire_pressure.*
+    FROM cars car LEFT JOIN reading ON true LEFT JOIN latest_tire_pressure ON true WHERE car.id = ${car}`;
 }
 
 export function stateHistory(car: number, from: number, to: number) {

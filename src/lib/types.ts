@@ -111,6 +111,10 @@ export interface VehicleStateInterval { state: string; start: number; end: numbe
 export interface VehicleStateHistory { from: number; to: number; intervals: VehicleStateInterval[] }
 
 export interface OverviewData {
+  pressureFL?: number | null;
+  pressureFR?: number | null;
+  pressureRL?: number | null;
+  pressureRR?: number | null;
   stateHistory?: VehicleStateHistory;
   state?: string | null;
   soc?: number | null;

@@ -32,6 +32,7 @@ const overview = projection({
   state: nullableText, soc: nullableNumber, range: nullableNumber,
   time: nullableNumber, temperature: nullableNumber, odometer: nullableNumber,
   climateSetting: nullableNumber, insideTemperature: nullableNumber,
+  pressureFL: nullableNumber, pressureFR: nullableNumber, pressureRL: nullableNumber, pressureRR: nullableNumber,
   trim: nullableText, version: nullableText, vin: nullableText
 });
 const drive = projection({

@@ -16,6 +16,7 @@
   let copyFeedback: {vin: string; message: string} | undefined;
   $: model = vehicle?.model && /^[3SXY]$/i.test(vehicle.model) ? 'Model ' + vehicle.model.toUpperCase() : vehicle?.model;
   const states: Record<string,string> = {online:'在线',asleep:'休眠',offline:'离线',charging:'充电中',driving:'行驶中',suspended:'暂停记录',updating:'更新中'};
+  const wheels = [['pressureFL','左前'],['pressureFR','右前'],['pressureRL','左后'],['pressureRR','右后']] as const;
 
   // Battery trend timestamps represent the database's UTC day buckets.
   const batteryDate = (time: number) => new Date(time).toLocaleDateString('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'});
@@ -69,7 +70,20 @@
       <h2>{vehicle?.name || 'Tesla'}</h2>
       {#if data.stateHistory}<StateHistory history={data.stateHistory} labels={states}/>{/if}
     </section>
-    <div class="tm-columns">
+    <div class="tm-columns overview-columns">
+      <section class="tm-panel">
+        <h2>胎压</h2>
+        <dl class="tire-pressures">
+          {#each wheels as [key,label]}
+            {@const pressure = data[key]}
+            <div>
+              <dt>{label}</dt>
+              <dd class:low={pressure != null && pressure >= 1.8 && pressure < 2.5}
+                class:critical={pressure != null && pressure < 1.8}>{pressure == null ? '—' : pressure + ' bar'}</dd>
+            </div>
+          {/each}
+        </dl>
+      </section>
       <section class="tm-panel">
         <h2>车辆信息</h2>
         <dl class="overview-facts">
@@ -122,6 +136,12 @@
 {/if}
 
 <style>
+  .overview-columns {grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+  .tire-pressures {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
+  .tire-pressures dt {color:var(--muted);font-size:.875rem}
+  .tire-pressures dd {display:inline-block;margin:3px 0 0;padding:2px 6px;border-radius:4px;font-weight:600;font-variant-numeric:tabular-nums}
+  .tire-pressures .low {color:#664900;background:#ffe082}
+  .tire-pressures .critical {color:#8e1524;background:#ffcdd2}
   .overview-facts {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;margin:0}
   .overview-facts dt {color:var(--muted)}
   .overview-facts dd {margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

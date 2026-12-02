@@ -2,6 +2,29 @@ import { expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { overview } from '../src/lib/server/queries.ts';
 
+test('overview takes one pressure sample from the latest completed drive over 1 km for this car', () => {
+  const db = new Database(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE drives (id INTEGER, car_id INTEGER, end_date INTEGER, distance REAL);
+      CREATE TABLE positions (id INTEGER, drive_id INTEGER, car_id INTEGER, date INTEGER,
+        tpms_pressure_fl REAL, tpms_pressure_fr REAL, tpms_pressure_rl REAL, tpms_pressure_rr REAL);
+      INSERT INTO drives VALUES (1,1,10,5), (2,1,20,1.01), (3,1,30,1), (4,2,40,8), (5,1,NULL,9);
+      INSERT INTO positions VALUES
+        (1,1,1,10,3,3,3,3), (2,2,1,19,2,2,2,2), (3,2,1,19,2.5,1.8,0,NULL),
+        (4,2,1,20,NULL,NULL,NULL,NULL), (5,3,1,30,3,3,3,3), (6,4,2,40,4,4,4,4);
+    `);
+    const sql = overview(1).match(/latest_tire_pressure AS \(([\s\S]*?)\) SELECT/)?.[1];
+    expect(sql).toBeDefined();
+    const query = db.query(sql!);
+    expect(query.get()).toEqual({pressureFL:2.5, pressureFR:1.8, pressureRL:0, pressureRR:null});
+    db.exec('INSERT INTO drives VALUES (6,1,50,2)');
+    expect(query.get()).toBeNull();
+  } finally {
+    db.close();
+  }
+});
+
 test('the latest-position lookup uses the complete-sample index for active and historical cars', () => {
   // Exercise the portable position SELECT from the production PostgreSQL query.
   // SQLite's plan here verifies the predicate, not PostgreSQL production timing.
