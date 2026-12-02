@@ -68,7 +68,7 @@
   {/if}
   {#each plots as {series: item, paths, low, high, y, baseline, signed, single}}
   {@const supportingPlot = item === lowerSeries || item === bottomSeries}
-  {@const plotHeight = supportingPlot ? '75px' : '100px'}
+  {@const plotHeight = supportingPlot ? 'var(--supporting-plot-height)' : '100px'}
   {@const focusedValue = focus && valid(focus[item.key]) ? Number(focus[item.key]) : null}
   {@const measurement = `${focusedValue?.toLocaleString('zh-CN',{maximumFractionDigits:2}) ?? '无数据'} ${item.unit || ''}`}
   {@const formatter = item === bottomSeries ? formatBottomSample : item === lowerSeries ? formatLowerSample : formatSample}
@@ -108,6 +108,8 @@
 </div>
 <style>
   .metric-options{margin-inline-start:auto}
+  .stacked{--supporting-plot-height:100px}
+  @media(max-width:760px){.stacked{--supporting-plot-height:75px}}
   .stacked .plot{display:block;height:var(--plot-height)}
   .stacked p{height:var(--plot-height,100px);display:grid;align-items:center;margin:0}
   .readout strong{margin-inline-end:.6em;color:var(--ink)}
