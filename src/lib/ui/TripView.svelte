@@ -3,7 +3,7 @@
   import Chart from '$lib/Chart.svelte';
   import ChargeCurve from './ChargeCurve.svelte';
   import Metrics from './Metrics.svelte';
-  import {driveChartPoints, drivePowerReading, driveSpeedReading, driveTimeDistance} from './drive-readout.ts';
+  import {driveChartPoints, driveElevationPoints, driveElevationReading, drivePowerReading, driveSpeedReading, driveTimeDistance} from './drive-readout.ts';
   import {celsius,driveWhPerKm,fmt,localDate,metricRange,when,minutes} from './format.ts';
   import './ui.css';
   import type { TripData } from '$lib/types.ts';
@@ -17,10 +17,14 @@
   $: active = drives.find(d => 'd' + d.id === leg);
   $: charge = charges.find(c => 'c' + c.id === leg);
   $: positions = active ? (data.positions || []).filter(p => p.driveId === active.id || (p.time >= active.start && p.time <= active.end)) : (data.positions || []);
-  $: chartPoints = mapOnly || charge ? [] : driveChartPoints(positions, active?.id ?? data.drive?.id);
+  $: driveId = active?.id ?? data.drive?.id;
+  $: chartPoints = mapOnly || charge ? [] : driveElevationPoints(driveChartPoints(positions, driveId), driveId);
   $: chargePoints = (data.chargePoints || []).filter(p => p.chargeId === charge?.id);
   const driveSeries = [{key:'speed',label:'速度',unit:'km/h'},{key:'soc',label:'电量',unit:'%'}] as const;
-  const drivePower = {key:'power',label:'功率',unit:'kW',area:true} as const;
+  const drivePower = {key:'power',label:'功率',unit:'kW',area:'signed'} as const;
+  const elevation = {key:'elevation',label:'海拔',unit:'m',area:'plain'} as const;
+  const elevationChange = {key:'elevationChange',label:'海拔',unit:'m',area:'signed'} as const;
+  let elevationMode = 'absolute';
 
   function driveTimeRange(start: number, end: number) {
     const [startDay, startTime] = localDate(start,true).split('T');
@@ -84,8 +88,16 @@
       <section class="tm-panel">
         <h2>驾驶曲线</h2>
         <Chart points={chartPoints} series={driveSeries} lowerSeries={drivePower}
+          bottomSeries={elevationMode === 'change' ? elevationChange : elevation}
           formatTime={(_, point) => driveTimeDistance(point)}
-          formatSample={driveSpeedReading} formatLowerSample={drivePowerReading}/>
+          formatSample={driveSpeedReading} formatLowerSample={drivePowerReading} formatBottomSample={driveElevationReading}>
+          {#snippet metricOptions()}
+            <div class="elevation-mode" role="group" aria-label="海拔图显示方式">
+              <button type="button" aria-pressed={elevationMode === 'absolute'} onclick={() => elevationMode = 'absolute'}>海拔</button>
+              <button type="button" aria-pressed={elevationMode === 'change'} onclick={() => elevationMode = 'change'}>海拔变化</button>
+            </div>
+          {/snippet}
+        </Chart>
       </section>
     {/if}
   {:else}
@@ -94,6 +106,7 @@
 </div>
 
 <style>
+  .elevation-mode {display:flex;gap:5px}
   .drive-summary {container:drive-summary / inline-size}
   .drive-summary h2 small {font-size:.75em;font-weight:400}
   .drive-meta {display:flex;flex-wrap:wrap;gap:2px 12px}

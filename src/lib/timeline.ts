@@ -6,13 +6,15 @@ export interface ChartSample {
   distance?: number | null;
   capacity?: number | null;
   odometer?: number | null;
+  elevation?: number | null;
+  elevationChange?: number | null;
 }
 
 export type ChartSeries<Sample extends ChartSample> = {
   key: keyof ChartSample & keyof Sample;
   label: string;
   unit?: string;
-  area?: boolean;
+  area?: 'plain' | 'signed';
 };
 export type PlotPoint<Sample extends ChartSample = ChartSample> = Sample & { x: number; gap: boolean; gapDuration: number };
 

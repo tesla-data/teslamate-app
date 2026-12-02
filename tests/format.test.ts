@@ -1,6 +1,20 @@
 import { expect, test } from 'bun:test';
 import { driveWhPerKm, readProfile, updatedAt, when } from '../src/lib/ui/format.ts';
-import { driveChartPoints, driveSpeedReading, drivePowerReading } from '../src/lib/ui/drive-readout.ts';
+import { driveChartPoints, driveElevationPoints, driveElevationReading, driveSpeedReading, drivePowerReading } from '../src/lib/ui/drive-readout.ts';
+
+test('elevation change uses the first recorded altitude in each drive and preserves gaps', () => {
+  const base = {lat:null, lon:null};
+  const points = driveElevationPoints([
+    {...base, time:30, driveId:1, elevation:80},
+    {...base, time:5, driveId:1, elevation:null},
+    {...base, time:10, driveId:1, elevation:100},
+    {...base, time:20, driveId:1, elevation:135},
+    {...base, time:15, driveId:2, elevation:500},
+  ]);
+  expect(points.map(point => point.elevationChange)).toEqual([-20,null,0,35,0]);
+  expect(driveElevationReading(points[0])).toBe('80m -20m');
+  expect(driveElevationReading(points[3])).toBe('135m +35m');
+});
 
 test('missing rated range uses the closest real reading in the same drive, preferring earlier ties', () => {
   const base = {lat:null, lon:null, driveId:7, distance:2, energy:null, ratedRange:null};

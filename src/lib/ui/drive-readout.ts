@@ -41,6 +41,28 @@ export function driveChartPoints(points: readonly Point[], singleDriveId?: numbe
   });
 }
 
+export function driveElevationPoints(points: readonly Point[], singleDriveId?: number) {
+  const starts = new Map<number | undefined, {time: number; elevation: number}>();
+  for (const point of points) {
+    if (point.elevation == null || !Number.isFinite(point.elevation)) continue;
+    const id = point.driveId ?? singleDriveId;
+    const start = starts.get(id);
+    if (!start || point.time < start.time) starts.set(id, {time:point.time, elevation:point.elevation});
+  }
+  return points.map(point => {
+    const start = starts.get(point.driveId ?? singleDriveId);
+    const elevationChange = start && point.elevation != null && Number.isFinite(point.elevation)
+      ? point.elevation - start.elevation : null;
+    return {...point, elevationChange};
+  });
+}
+
+export function driveElevationReading(point: Point & {elevationChange: number | null}) {
+  if (point.elevationChange == null) return '—';
+  const change = Math.round(point.elevationChange);
+  return `${fmt(point.elevation)}m ${change < 0 ? '' : '+'}${fmt(change)}m`;
+}
+
 export function driveTimeDistance(point: Point) {
   const km = point.distance;
   const distance = km == null ? '—' : km < 1 ? Math.floor(km * 1000) + ' m' : kilometers.format(km) + ' km';
