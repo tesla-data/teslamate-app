@@ -1,4 +1,4 @@
-import {test, expect} from 'bun:test';
+import {test, expect, setSystemTime} from 'bun:test';
 import {handleAction, readShare, type ServiceContext} from '../src/lib/server/service.ts';
 import type {QueryAction, QueryMap} from '../src/lib/server/data.ts';
 import {digest} from '../src/lib/server/digest.ts';
@@ -39,6 +39,61 @@ test('statistics routes forward validated calendar parameters to the selected ve
     await expect(handleAction(action, {...base,timezone:'invalid/timezone'}, ctx)).rejects.toMatchObject({status:400});
   }
 });
+test('statistics archive closed local months and refresh only the open month after rollover', async () => {
+  const ctx = fixture();
+  const input = {...base, from:undefined, timezone:'Asia/Shanghai'};
+  const jan = Date.parse('2026-01-01T00:00:00+08:00');
+  const mar = Date.parse('2026-03-01T00:00:00+08:00');
+  const queries: {action:string; from?:number; to?:number}[] = [];
+  let denied = false;
+  const context = {...ctx, query:(async (action, {from,to}) => {
+    queries.push({action,from,to});
+    if (denied) throw new DataError(403,'revoked');
+    if (action === 'statsArchive') {
+      const period = from === 0 ? '2025-12' : '2026-01';
+      return {months:[{period}],days:[{period:period+'-02'}]};
+    }
+    if (action === 'statsMonths') return {months:[{period:from === jan ? '2026-01' : '2026-03'}]};
+    return {ok:true};
+  }) as ServiceContext['query']};
+  try {
+    setSystemTime(jan + 1000);
+    const first = await handleAction('statsMonths',input,context);
+    expect(first.months.map(row=>row.period)).toEqual(['2026-01','2025-12']);
+    const [path] = ctx.files.keys();
+    expect(path).toMatch(/\/stats\.json$/);
+    const saved = ctx.files.get(path);
+    expect(saved).not.toContain('2026-01');
+    expect(saved).not.toContain(input.key);
+    queries.length = 0;
+    expect(await handleAction('statsMonths',input,context)).toEqual(first);
+    expect(queries).toEqual([{action:'statsMonths',from:jan,to:jan+1000}]);
+    expect(ctx.files.get(path)).toBe(saved);
+
+    setSystemTime(mar + 1000);
+    denied = true;
+    await expect(handleAction('statsMonths',input,context)).rejects.toMatchObject({status:403});
+    expect(ctx.files.get(path)).toBe(saved);
+    denied = false;
+    queries.length = 0;
+    expect((await handleAction('statsMonths',input,context)).months.map(row=>row.period))
+      .toEqual(['2026-03','2026-01','2025-12']);
+    expect(queries).toContainEqual({action:'statsArchive',from:jan,to:mar});
+    const january = {...input,from:jan,to:Date.parse('2026-02-01T00:00:00+08:00')};
+    queries.length = 0;
+    expect((await handleAction('statsMonthDays',january,context)).days.map(row=>row.period)).toEqual(['2026-01-02']);
+    expect(queries.map(q=>q.action)).toEqual(['statsArchiveAccess']);
+    denied = true;
+    await expect(handleAction('statsMonthDays',january,context)).rejects.toMatchObject({status:403});
+    denied = false;
+    for (const change of [{timezone:'UTC'}, {timezone:'UTC',key:'another'}, {car:2}]) {
+      queries.length = 0;
+      await handleAction('statsMonths',{...input,...change},context);
+      expect(queries).toContainEqual({action:'statsArchive',from:0,to:change.timezone ? Date.UTC(2026,1,1) : mar});
+    }
+  } finally { setSystemTime(); }
+});
+
 test('an ended local month persists its footprint by vehicle and month and can be refreshed', async () => {
   const ctx = fixture();
   const input = {...base, timezone:'Asia/Shanghai',
@@ -47,6 +102,8 @@ test('an ended local month persists its footprint by vehicle and month and can b
   let allowed = true;
   const context = {...ctx, query:(async action => {
     ctx.calls.push(action);
+    if (action === 'statsArchive') return {months:[],days:[]};
+    if (action === 'statsArchiveAccess') return {ok:true};
     if (action === 'statsFootprintAccess') {
       if (!allowed) throw new DataError(403,'revoked');
       return {ok:true};
@@ -78,7 +135,7 @@ test('an ended local month persists its footprint by vehicle and month and can b
   const utc = {...input, key:'new-key', timezone:'UTC', from:Date.UTC(2025,10,1),to:Date.UTC(2025,11,1)};
   await handleAction('statsMonthFootprint',utc,context);
   expect(ctx.calls.at(-1)).toBe('statsMonthFootprint');
-  expect(ctx.files.size).toBe(2);
+  expect([...ctx.files.keys()].filter(key=>key.includes('/footprints/'))).toHaveLength(2);
 });
 
 test('unfinished months and partial intervals bypass the persistent footprint cache', async () => {

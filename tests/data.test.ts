@@ -57,6 +57,25 @@ test('monthly history decodes charging-only months and uses the requested local 
   assert.match(requests[0].rawSql, /avg\(outside_temp_avg\) FILTER \(WHERE starts\)/i);
 });
 
+test('statistics archive queries both calendar grains over the same closed interval', async () => {
+  const row = {distance:5, duration:15, drives:1, charges:0};
+  const {source,requests} = fixture({
+    months:[{records:JSON.stringify([{...row,period:'2026-01'}])}],
+    days:[{records:JSON.stringify([{...row,period:'2026-01-31'}])}]
+  });
+  const params = {car:7,from:0,to:Date.UTC(2026,1,1),timezone:'UTC'};
+  const archive = await queryData('statsArchive',params,source);
+  assert.equal(archive.months[0].period,'2026-01');
+  assert.equal(archive.days[0].period,'2026-01-31');
+  assert.equal(requests.length,2);
+  for (const q of requests) {
+    assert.ok(q.rawSql.includes('start_date < (to_timestamp(' + params.to + ' / 1000.0)'));
+    assert.ok(q.rawSql.includes('end_date >= (to_timestamp(0 / 1000.0)'));
+  }
+  await queryData('statsArchiveAccess',params,source);
+  assert.match(requests.at(-1)!.rawSql,/LIMIT 0$/);
+});
+
 test('month day summaries use local temperature buckets and keep zero distinct from missing readings', async () => {
   const {source, requests} = fixture({periods:[{records:JSON.stringify([
     {period:'2026-03-02', distance:0, duration:0, drives:0, charges:1, averageOutsideTemperature:'0'},

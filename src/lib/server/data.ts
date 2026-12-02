@@ -14,6 +14,8 @@ const maxTime = 253402300799999;
 
 type UpdateRow = RowMap['updates'][number] & {version: string};
 export type QueryMap = Omit<DataMap, 'charges'> & {
+  statsArchive: DataMap['statsMonths'] & DataMap['statsMonthDays'];
+  statsArchiveAccess: {ok:true};
   statsFootprintAccess: {ok:true};
   batteryDelta: Pick<RowMap, 'battery' | 'latest'>;
   chargeDelta: Pick<RowMap, 'chargeDelta'>;
@@ -131,9 +133,9 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
       ...(hasMore && last ? {next: {before: last.startMicros, id: last.id}} : {})};
   }
   const range = readRange(raw, action);
-  if (action === 'statsMonths' || action === 'statsMonth' || action === 'statsMonthDays' ||
+  if (action === 'statsArchive' || action === 'statsArchiveAccess' || action === 'statsMonths' || action === 'statsMonth' || action === 'statsMonthDays' ||
       action === 'statsMonthFootprint' || action === 'statsDay') {
-    if (action !== 'statsMonths' && action !== 'statsDay' && range.to - range.from > 32 * DAY) {
+    if ((action === 'statsMonth' || action === 'statsMonthDays' || action === 'statsMonthFootprint') && range.to - range.from > 32 * DAY) {
       throw new DataError(400,'月度统计的时间范围不能超过 32 天');
     }
     const zone = raw.timezone ?? 'UTC';

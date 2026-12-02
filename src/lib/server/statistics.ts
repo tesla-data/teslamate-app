@@ -102,8 +102,8 @@ function readRecords(tables: Record<string,GrafanaRow[]>, key: string): unknown[
   if (!Array.isArray(parsed)) throw new DataError(502, 'Grafana 统计记录格式无效');
   return parsed;
 }
-function unpack<K extends 'periods' | 'markers' | 'drives' | 'charges'>(tables: Record<string,GrafanaRow[]>, key: K): RowMap[K] {
-  return readRecords(tables,key).map(row => {
+function unpack<K extends 'periods' | 'markers' | 'drives' | 'charges'>(tables: Record<string,GrafanaRow[]>, key: K, table: string = key): RowMap[K] {
+  return readRecords(tables,table).map(row => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw new DataError(502, 'Grafana 统计记录格式无效');
     return projections[key](row as GrafanaRow);
   }) as RowMap[K];
@@ -121,10 +121,18 @@ function footprint(tables: Record<string,GrafanaRow[]>) {
   return {cells:Array.from(cells, ([cell,time]) => ({cell,time})), markers:unpack(tables,'markers')};
 }
 
-type StatsAction = 'statsMonths' | 'statsMonth' | 'statsMonthDays' | 'statsMonthFootprint' | 'statsDay';
+type StatsAction = 'statsArchive' | 'statsArchiveAccess' | 'statsMonths' | 'statsMonth' | 'statsMonthDays' | 'statsMonthFootprint' | 'statsDay';
 
 export async function statistics(action: StatsAction, car: number, range: Range, zone: string, source: GrafanaSource) {
   const query = await connectGrafana(source);
+  if (action === 'statsArchiveAccess') {
+    await query({access:periodRows(car,zone,range,'day') + ' LIMIT 0'});
+    return {ok:true} as const;
+  }
+  if (action === 'statsArchive') {
+    const rows = await query({months:records(periodRows(car,zone,range,'month')),days:records(periodRows(car,zone,range,'day'))});
+    return {months:unpack(rows,'periods','months'),days:unpack(rows,'periods','days')};
+  }
   const periods = () => records(periodRows(car,zone,range,action === 'statsMonths' ? 'month' : 'day'));
   if (action === 'statsMonths' || action === 'statsMonthDays') {
     const rows = await query({periods:periods()});

@@ -176,6 +176,42 @@ async function refreshCharges(car: number, ctx: ServiceContext, connection: Graf
   });
 }
 
+// Local midnight can be skipped or repeated. Find the first instant belonging
+// to the requested calendar month, including in timezones with DST transitions.
+function startOfCurrentMonth(now: number, timezone: string) {
+  const calendar = new Intl.DateTimeFormat('en', {timeZone:timezone, year:'numeric', month:'numeric'});
+  const month = calendar.format(now);
+  let low = now - 32 * 24 * HOUR, high = now;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (calendar.format(mid) === month) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+type StatsArchive = DataMap['statsMonths'] & DataMap['statsMonthDays'];
+type StatsCache = StatsArchive & {credential:string; timezone:string; through:number};
+
+async function archivedStats(params: DataParams, through: number, ctx: ServiceContext, connection: GrafanaSource) {
+  const timezone = params.timezone ?? 'UTC';
+  const key = cacheDirectory(connection, params.car) + '/stats.json';
+  const credential = await digest([connection.url,params.car,connection.key]);
+  return coalesced(key + '/' + credential + '/' + timezone + '/' + through, async () => {
+    const saved = await ctx.store.get<StatsCache>(key).catch(() => null);
+    const entry = saved?.credential === credential && saved.timezone === timezone &&
+      Number.isSafeInteger(saved.through) && saved.through >= 0 && saved.through <= through &&
+      Array.isArray(saved.months) && Array.isArray(saved.days) ? saved : null;
+    if (entry?.through === through) return entry;
+
+    const added = await ctx.query('statsArchive',{car:params.car,timezone,from:entry?.through ?? 0,to:through},connection);
+    const next: StatsCache = {credential,timezone,through,
+      months:[...added.months,...(entry?.months ?? [])],days:[...added.days,...(entry?.days ?? [])]};
+    await ctx.store.put(key,next).catch(() => {});
+    return next;
+  });
+}
+
 function completedMonth({from,to,timezone}: DataParams) {
   if (from == null || to == null || to > Date.now()) return null;
   const calendar = new Intl.DateTimeFormat('en-CA', {timeZone:timezone ?? 'UTC',year:'numeric',month:'2-digit'});
@@ -245,13 +281,27 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   if (action === 'charges') return refreshCharges(params.car!, ctx, connection);
   if (action === 'battery') return refreshBattery(params.car!, ctx, connection);
   if (action === 'updates' && params.from == null && params.to == null) return refreshUpdates(params.car!, ctx, connection);
-  if (action === 'statsMonth' || action === 'statsMonthFootprint') {
+  if (action === 'statsMonths' && params.from == null && params.to == null) {
+    const now = Date.now();
+    const through = startOfCurrentMonth(now,params.timezone ?? 'UTC');
+    const [archive,current] = await Promise.all([
+      archivedStats(params,through,ctx,connection),
+      ctx.query('statsMonths',{...params,from:through,to:Math.max(now,through+1)},connection)
+    ]);
+    return {months:[...current.months,...archive.months]};
+  }
+  if (action === 'statsMonth' || action === 'statsMonthDays' || action === 'statsMonthFootprint') {
     const period = completedMonth(params);
     if (period) {
-      const footprint = monthFootprint(period,params,body.refresh === true,ctx,connection);
-      if (action === 'statsMonthFootprint') return footprint;
-      const [days,map] = await Promise.all([ctx.query('statsMonthDays',params,connection),footprint]);
-      return {...days,...map};
+      if (action === 'statsMonthFootprint') return monthFootprint(period,params,body.refresh === true,ctx,connection);
+      const through = startOfCurrentMonth(Date.now(),params.timezone ?? 'UTC');
+      const [archive,map] = await Promise.all([
+        archivedStats(params,through,ctx,connection),
+        action === 'statsMonth' ? monthFootprint(period,params,body.refresh === true,ctx,connection) : undefined,
+        ctx.query('statsArchiveAccess',params,connection)
+      ]);
+      const month = period.year + '-' + period.month + '-';
+      return {days:archive.days.filter(day => day.period.startsWith(month)),...map};
     }
   }
   if (action !== 'share') return ctx.query(action, params, connection);
