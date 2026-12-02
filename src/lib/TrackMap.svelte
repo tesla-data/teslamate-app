@@ -3,6 +3,7 @@
   type Coordinates = Pick<Point,'lat'|'lon'>;
   type Projected = {x:number; y:number; id:Point['driveId']; time:number};
   export let positions: readonly Point[] = [];
+  export let highlight: Coordinates | undefined = undefined;
   export let marker: Coordinates & {icon:string; label:string; grayscale?:boolean} | undefined = undefined;
   const defaultWidth=800,defaultHeight=350,tileSize=256;
   let viewportWidth=0,containerWidth=0;
@@ -41,6 +42,7 @@
   $: markerPosition=marker ? projectLocation(marker) : null;
   $: {projected;markerPosition;width;height;reset();}
   $: box=markerPosition ? {...markerPosition,zoom:16} : bounds(projected,width,height);
+  $: highlighted=highlight ? projectLocation(highlight) : null;
   $: z=Math.max(1,Math.min(19,box.zoom+offset));
   $: size=tileSize*2**z;
   $: left=box.x*size-width/2-dx;
@@ -79,6 +81,10 @@
     <path d={svgPath(projected,size,left,top)} fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
     <path d={svgPath(projected,size,left,top)} fill="none" stroke="#107761" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
     {#each [projected[0],projected[projected.length-1]] as p,i}<circle cx={p.x*size-left} cy={p.y*size-top} r="5.5" fill={i?'#bc542d':'#08795f'} stroke="white" stroke-width="2"><title>{i?'终点':'起点'}</title></circle>{/each}
+    {#if highlighted}
+      {@const wrappedX = highlighted.x + Math.round(box.x - highlighted.x)}
+      <circle cx={wrappedX*size-left} cy={highlighted.y*size-top} r="7" fill="#2563eb" stroke="white" stroke-width="2.5" pointer-events="none"><title>当前采样位置</title></circle>
+    {/if}
   {/if}
 </svg>
 {#if marker && markerPosition}

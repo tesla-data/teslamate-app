@@ -18,6 +18,7 @@
   export let formatLowerSample: SampleFormatter | undefined = undefined;
   export let formatBottomSample: SampleFormatter | undefined = undefined;
   export let sampleIndicator: Snippet<[PlotPoint<Sample>]> | undefined = undefined;
+  export let onSampleFocus: ((sample: Sample | undefined) => void) | undefined = undefined;
   let active: number | null = null;
   let selected = '';
   $: metric = series.find(s=>s.key === selected) || series[0];
@@ -57,6 +58,7 @@
     active=Math.min(rows.length-1,Math.max(0,(active ?? 0)+(e.key==='ArrowLeft'?-1:1)));
   }
   $: focus = active === null ? undefined : rows[active];
+  $: onSampleFocus?.(focus);
   $: focusedTime = focus ? formatTime(focus.time, focus) : '';
 </script>
 <div class="telemetry" class:stacked={lowerSeries !== undefined}>

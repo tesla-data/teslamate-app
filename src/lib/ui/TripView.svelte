@@ -6,10 +6,11 @@
   import {driveChartPoints, driveElevationPoints, driveElevationReading, drivePowerReading, driveSpeedReading, driveTimeDistance} from './drive-readout.ts';
   import {celsius,driveWhPerKm,fmt,localDate,metricRange,when,minutes} from './format.ts';
   import './ui.css';
-  import type { TripData } from '$lib/types.ts';
+  import type { Point, TripData } from '$lib/types.ts';
   export let data: TripData;
   let leg = 'all';
   let previous: TripData | undefined;
+  let focusedSample: Point | undefined;
   $: if (previous !== data) {previous = data; leg = 'all';}
   $: drives = data.drive ? [data.drive] : data.drives || [];
   $: charges = data.charges || [];
@@ -83,11 +84,12 @@
     </section>
   {/if}
   {#if !charge}
-    <section class="tm-panel"><h2>行驶轨迹</h2>{#if positions.length}<TrackMap {positions}/>{:else}<div class="tm-empty">这个时段没有位置记录</div>{/if}</section>
+    <section class="tm-panel"><h2>行驶轨迹</h2>{#if positions.length}<TrackMap {positions} highlight={mapOnly ? undefined : focusedSample}/>{:else}<div class="tm-empty">这个时段没有位置记录</div>{/if}</section>
     {#if !mapOnly && positions.length}
       <section class="tm-panel">
         <h2>驾驶曲线</h2>
         <Chart points={chartPoints} series={driveSeries} lowerSeries={drivePower}
+          onSampleFocus={sample => focusedSample = sample}
           bottomSeries={elevationMode === 'change' ? elevationChange : elevation}
           formatTime={(_, point) => driveTimeDistance(point)}
           formatSample={driveSpeedReading} formatLowerSample={drivePowerReading} formatBottomSample={driveElevationReading}>
