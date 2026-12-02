@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Store } from '../src/lib/server/storage-types.ts';
@@ -37,27 +38,50 @@ async function checkStore(store: Store) {
   expect(await store.get(key)).toBeNull();
 }
 
+const cacheKey = 'cache/demo/stats.json';
+const cacheValue = { locations: Array<string>(200).fill('上海') };
+
+async function checkCache(store: Store, readBytes: () => Promise<ArrayBuffer | Uint8Array>) {
+  expect(await store.get(cacheKey)).toBeNull();
+  await store.put(cacheKey, cacheValue);
+  const bytes = await readBytes();
+  expect(bytes.byteLength).toBeLessThan(Buffer.byteLength(JSON.stringify(cacheValue)));
+  expect(JSON.parse(gunzipSync(new Uint8Array(bytes)).toString())).toEqual(cacheValue);
+  expect(await store.get(cacheKey)).toEqual(cacheValue);
+  await store.delete(cacheKey);
+  expect(await store.get(cacheKey)).toBeNull();
+}
+
 test('local store persists snapshots and rejects paths outside the data directory', async () => {
   process.env.DATA_DIR = directory;
   process.env.STORAGE_DRIVER = 'file';
   await checkStore(getStore());
+  await checkCache(getStore(), () => readFile(join(directory, cacheKey)));
   await Promise.all([1, 2].map(id => getStore().put('cache/v1/key', {id})));
   const saved = await getStore().get<{id: number}>('cache/v1/key');
   expect(saved?.id === 1 || saved?.id === 2).toBe(true);
   await expect(getStore().put('../escape', {})).rejects.toThrow('Invalid storage key');
 });
 
-test('R2 binds JSON snapshots to the configured bucket', async () => {
-  const objects = new Map<string,string>();
-  await checkStore(r2Store({
+test('R2 stores gzip caches and JSON snapshots in the configured bucket', async () => {
+  const objects = new Map<string, BodyInit>();
+  const store = r2Store({
     async get(key) { return objects.has(key) ? new Response(objects.get(key)) : null; },
-    async put(key, value) { objects.set(key, value); },
+    async put(key, value, options) {
+      const httpMetadata = key === cacheKey
+        ? { contentType: 'application/json', contentEncoding: 'gzip' }
+        : { contentType: 'application/json' };
+      expect(options.httpMetadata).toEqual(httpMetadata);
+      objects.set(key, value);
+    },
     async delete(key) { objects.delete(key); }
-  }));
+  });
+  await checkStore(store);
+  await checkCache(store, () => new Response(objects.get(cacheKey)).arrayBuffer());
 });
 
 test('S3 sends signed object operations and distinguishes missing objects', async () => {
-  const objects = new Map<string,string>();
+  const objects = new Map<string, { bytes: ArrayBuffer; headers: Headers }>();
   const auth: (string | null)[] = [];
   server = Bun.serve({
     port: 0, hostname: '127.0.0.1',
@@ -65,14 +89,18 @@ test('S3 sends signed object operations and distinguishes missing objects', asyn
       auth.push(request.headers.get('authorization'));
       const key = new URL(request.url).pathname;
       if (request.method === 'PUT') {
-        objects.set(key, await request.text());
+        const headers = new Headers();
+        const encoding = request.headers.get('content-encoding');
+        if (encoding) headers.set('content-encoding', encoding);
+        objects.set(key, { bytes: await request.arrayBuffer(), headers });
         return new Response(null);
       }
       if (request.method === 'DELETE') {
         objects.delete(key);
         return new Response(null, {status: 204});
       }
-      if (objects.has(key)) return new Response(objects.get(key));
+      const object = objects.get(key);
+      if (object) return new Response(object.bytes, { headers: object.headers });
       return new Response('<Error><Code>NoSuchKey</Code></Error>', {status: 404});
     }
   });
@@ -81,5 +109,6 @@ test('S3 sends signed object operations and distinguishes missing objects', asyn
     S3_ACCESS_KEY_ID: 'test', S3_SECRET_ACCESS_KEY: 'local-test'
   });
   await checkStore(getStore());
+  await checkCache(getStore(), async () => objects.get('/cache/' + cacheKey)!.bytes);
   expect(auth.every(value => value?.startsWith('AWS4-HMAC-SHA256 '))).toBe(true);
 });

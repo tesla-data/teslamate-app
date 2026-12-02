@@ -1,5 +1,33 @@
 import { expect, test } from 'bun:test';
 import { driveWhPerKm, readProfile, updatedAt, when } from '../src/lib/ui/format.ts';
+import { driveChartPoints, driveSpeedReading, drivePowerReading } from '../src/lib/ui/drive-readout.ts';
+
+test('missing rated range uses the closest real reading in the same drive, preferring earlier ties', () => {
+  const base = {lat:null, lon:null, driveId:7, distance:2, energy:null, ratedRange:null};
+  const points = [
+    {...base, time:5}, {...base, time:10, ratedRange:310, ratedEnergy:0},
+    {...base, time:30}, {...base, time:31}, {...base, time:32, driveId:8, ratedRange:400},
+    {...base, time:60, distance:0.8}, {...base, time:50, ratedRange:300, ratedEnergy:1.5, energy:1.4},
+    {...base, time:55, energy:1.6}, {...base, time:33, driveId:9}
+  ];
+  const result = driveChartPoints(points);
+  expect(result.map(p => p.ratedRange)).toEqual([310,310,310,300,400,300,300,300,null]);
+  expect(result.map(p => p.energy)).toEqual([0,0,0,1.5,null,1.5,1.4,1.6,null]);
+  expect(drivePowerReading(result[3])).toContain('能耗 750 Wh/km');
+  expect(drivePowerReading(result[5])).not.toContain('能耗');
+  expect(points[3].ratedRange).toBeNull();
+});
+
+test('drive readings use a clock and cumulative meters, range, consumption and elapsed-time speed', () => {
+  const point = {time:+new Date(2026,11,1,9,8,7), lat:null, lon:null, speed:42, power:-5,
+    soc:76, ratedRange:301.5, distance:1, energy:0.15, elapsedSeconds:90};
+  expect(driveSpeedReading(point)).toBe('09:08:07 @ 1 km · 42 km/h · 76% · 301.5 km');
+  expect(drivePowerReading(point)).toBe('-5 kW · 能耗 150 Wh/km · 均速 40 km/h');
+  expect(drivePowerReading({...point, distance:0.999})).not.toContain('能耗');
+  expect(drivePowerReading({...point, distance:0, elapsedSeconds:0})).toBe('-5 kW · 均速 — km/h');
+  expect(drivePowerReading({...point, energy:0})).toContain('能耗 0 Wh/km');
+  expect(drivePowerReading({...point, energy:null})).toContain('能耗 — Wh/km');
+});
 
 test('drive consumption preserves zero and requires energy and positive distance', () => {
   expect(driveWhPerKm({distance:10, energy:1.5})).toBe(150);

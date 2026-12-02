@@ -73,6 +73,13 @@ export interface Point extends ChartPoint {
   soc?: number | null;
   elevation?: number | null;
   temperature?: number | null;
+  ratedRange?: number | null;
+  /** Cumulative kWh estimated from the drive's starting and sampled rated ranges. */
+  ratedEnergy?: number | null;
+  /** Distance (km), energy (kWh) and elapsed time since this drive started. */
+  distance?: number | null;
+  energy?: number | null;
+  elapsedSeconds?: number | null;
 }
 export interface ChargePoint extends ChartPoint {
   chargeId: number;

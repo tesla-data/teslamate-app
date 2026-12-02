@@ -133,11 +133,19 @@ export function positions(car: number, selection: Selection, mapOnly: boolean) {
     ) SELECT ${millis('p.date')} AS time, p.latitude AS lat, p.longitude AS lon, p.drive_id AS "driveId"
       FROM chosen JOIN positions p ON p.id = chosen.id ORDER BY p.date`;
   }
-  const scope = 'id' in selection ? `drive_id = ${selection.id}` :
-    `${between('date', selection.from, selection.to)} AND ideal_battery_range_km IS NOT NULL`;
-  return sampled(`SELECT ${millis('date')} AS time, latitude AS lat, longitude AS lon, drive_id AS "driveId",
-    speed, power, battery_level AS soc, elevation, outside_temp AS temperature
-    FROM positions WHERE car_id = ${car} AND drive_id IS NOT NULL AND ${scope}`, 14000);
+  const scope = 'id' in selection ? `p.drive_id = ${selection.id}` :
+    `${between('p.date', selection.from, selection.to)} AND p.ideal_battery_range_km IS NOT NULL`;
+  return sampled(`SELECT ${millis('p.date')} AS time, p.latitude AS lat, p.longitude AS lon, p.drive_id AS "driveId",
+    p.speed, p.power, p.battery_level AS soc, p.elevation, p.outside_temp AS temperature,
+    p.rated_battery_range_km AS "ratedRange",
+    CASE WHEN c.efficiency > 0 AND d.start_rated_range_km IS NOT NULL AND p.rated_battery_range_km IS NOT NULL
+      THEN greatest(d.start_rated_range_km - p.rated_battery_range_km, 0) * c.efficiency END AS "ratedEnergy",
+    CASE WHEN p.odometer >= d.start_km THEN p.odometer - d.start_km END AS distance,
+    extract(epoch FROM p.date - d.start_date) AS "elapsedSeconds",
+    CASE WHEN c.efficiency > 0 AND d.start_ideal_range_km IS NOT NULL AND p.ideal_battery_range_km IS NOT NULL
+      THEN greatest(d.start_ideal_range_km - p.ideal_battery_range_km, 0) * c.efficiency END AS energy
+    FROM positions p JOIN drives d ON d.id = p.drive_id JOIN cars c ON c.id = p.car_id
+    WHERE p.car_id = ${car} AND p.drive_id IS NOT NULL AND ${scope}`, 14000);
 }
 
 function sampled(sql: string, budget: number) {

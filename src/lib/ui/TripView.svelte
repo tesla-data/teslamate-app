@@ -3,6 +3,7 @@
   import Chart from '$lib/Chart.svelte';
   import ChargeCurve from './ChargeCurve.svelte';
   import Metrics from './Metrics.svelte';
+  import {driveChartPoints, drivePowerReading, driveSpeedReading, driveTimeDistance} from './drive-readout.ts';
   import {celsius,driveWhPerKm,fmt,localDate,metricRange,when,minutes} from './format.ts';
   import './ui.css';
   import type { TripData } from '$lib/types.ts';
@@ -16,8 +17,10 @@
   $: active = drives.find(d => 'd' + d.id === leg);
   $: charge = charges.find(c => 'c' + c.id === leg);
   $: positions = active ? (data.positions || []).filter(p => p.driveId === active.id || (p.time >= active.start && p.time <= active.end)) : (data.positions || []);
+  $: chartPoints = mapOnly || charge ? [] : driveChartPoints(positions, active?.id ?? data.drive?.id);
   $: chargePoints = (data.chargePoints || []).filter(p => p.chargeId === charge?.id);
-  const driveSeries = [{key:'speed',label:'速度',unit:'km/h'},{key:'power',label:'功率',unit:'kW'},{key:'soc',label:'电量',unit:'%'}] as const;
+  const driveSeries = [{key:'speed',label:'速度',unit:'km/h'},{key:'soc',label:'电量',unit:'%'}] as const;
+  const drivePower = {key:'power',label:'功率',unit:'kW',area:true} as const;
 
   function driveTimeRange(start: number, end: number) {
     const [startDay, startTime] = localDate(start,true).split('T');
@@ -77,7 +80,14 @@
   {/if}
   {#if !charge}
     <section class="tm-panel"><h2>行驶轨迹</h2>{#if positions.length}<TrackMap {positions}/>{:else}<div class="tm-empty">这个时段没有位置记录</div>{/if}</section>
-    {#if !mapOnly && positions.length}<section class="tm-panel"><h2>驾驶曲线</h2><Chart points={positions} series={driveSeries}/></section>{/if}
+    {#if !mapOnly && positions.length}
+      <section class="tm-panel">
+        <h2>驾驶曲线</h2>
+        <Chart points={chartPoints} series={driveSeries} lowerSeries={drivePower}
+          formatTime={(_, point) => driveTimeDistance(point)}
+          formatSample={driveSpeedReading} formatLowerSample={drivePowerReading}/>
+      </section>
+    {/if}
   {:else}
     <ChargeCurve points={chargePoints}/>
   {/if}

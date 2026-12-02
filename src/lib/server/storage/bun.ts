@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { S3Options } from 'bun';
 import type { Store } from '../storage-types.ts';
+import { decodeJson, encodeJson, storageEncoding } from './json.ts';
 
 function codeOf(error: unknown): unknown {
   return error && typeof error === 'object' && 'code' in error ? error.code : undefined;
@@ -32,7 +33,7 @@ function fileStore(directory: string): Store {
   return {
     async get<T>(key: string) {
       try {
-        return JSON.parse(await readFile(filename(key), 'utf8')) as T;
+        return await decodeJson<T>(key, await readFile(filename(key)));
       } catch (error) {
         if (codeOf(error) === 'ENOENT') return null;
         throw error;
@@ -43,7 +44,7 @@ function fileStore(directory: string): Store {
       await mkdir(dirname(target), { recursive: true });
       const temp = target + '.' + crypto.randomUUID() + '.tmp';
       try {
-        await writeFile(temp, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
+        await writeFile(temp, await encodeJson(key, value), { flag: 'wx', mode: 0o600 });
         await replaceFile(temp, target);
       } finally {
         await rm(temp, { force: true });
@@ -75,6 +76,7 @@ function s3Store(env: NodeJS.ProcessEnv, oss: boolean): Store {
   return {
     async get<T>(key: string) {
       try {
+        // Bun decodes the S3 object's Content-Encoding before parsing JSON.
         return await client.file(key).json() as T;
       } catch (error) {
         const code = codeOf(error);
@@ -84,7 +86,9 @@ function s3Store(env: NodeJS.ProcessEnv, oss: boolean): Store {
       }
     },
     async put(key, value) {
-      await client.file(key).write(JSON.stringify(value), { type: 'application/json' });
+      await client.file(key).write(await encodeJson(key, value), {
+        type: 'application/json', contentEncoding: storageEncoding(key)
+      });
     },
     async delete(key) {
       await client.delete(key);

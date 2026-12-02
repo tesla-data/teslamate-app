@@ -12,6 +12,7 @@ export type ChartSeries<Sample extends ChartSample> = {
   key: keyof ChartSample & keyof Sample;
   label: string;
   unit?: string;
+  area?: boolean;
 };
 export type PlotPoint<Sample extends ChartSample = ChartSample> = Sample & { x: number; gap: boolean; gapDuration: number };
 
@@ -32,10 +33,14 @@ export function timeline<Sample extends ChartSample>(points: readonly Sample[], 
 
 // Keep first/last and both extrema in each screen column, independently per
 // uninterrupted run. A narrow power spike or a missing value must survive.
-export function linePath(rows: readonly PlotPoint[], key: keyof ChartSample, scaleX: (p: PlotPoint) => number, scaleY: (value: number) => number): string {
-  const paths: string[] = [];
+export function chartPaths(rows: readonly PlotPoint[], key: keyof ChartSample, scaleX: (p: PlotPoint) => number, scaleY: (value: number) => number, baseline?: number) {
+  const lines: string[] = [];
+  const areas: string[] = [];
+  const run: string[] = [];
+  const zeroY = baseline?.toFixed(2);
+  let firstX = '', lastX = '';
   let bucket: { x: number; value: number }[] = [];
-  let col: number | null = null, drawing = false;
+  let col: number | null = null;
   function flush() {
     if (!bucket.length) return;
     let min=0,max=0;
@@ -46,19 +51,29 @@ export function linePath(rows: readonly PlotPoint[], key: keyof ChartSample, sca
     const keep=[...new Set([0,min,max,bucket.length-1])].sort((a,b)=>a-b);
     for (const i of keep) {
       const p=bucket[i];
-      paths.push((drawing?'L':'M')+p.x.toFixed(2)+' '+scaleY(p.value).toFixed(2));
-      drawing=true;
+      lastX=p.x.toFixed(2);
+      if (!run.length) firstX=lastX;
+      run.push((run.length?'L':'M')+lastX+' '+scaleY(p.value).toFixed(2));
     }
     bucket=[];
   }
+  function finishRun() {
+    flush();
+    if (!run.length) return;
+    const line = run.join(' ');
+    lines.push(line);
+    if (zeroY !== undefined) areas.push(`${line} L${lastX} ${zeroY} L${firstX} ${zeroY} Z`);
+    run.length = 0;
+  }
   for(const row of rows) {
-    if(row.gap || !valid(row[key])) {flush();drawing=false;}
-    if(!valid(row[key])) continue;
+    const hasValue = valid(row[key]);
+    if(row.gap || !hasValue) finishRun();
+    if(!hasValue) continue;
     const x=scaleX(row), next=Math.floor(x);
     if(next!==col) flush();
     col=next;
     bucket.push({x,value:Number(row[key])});
   }
-  flush();
-  return paths.join(' ');
+  finishRun();
+  return { line: lines.join(' '), area: areas.join(' ') };
 }

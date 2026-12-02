@@ -191,7 +191,7 @@ test('exactly two days includes detailed series and one millisecond longer fetch
   const params = { car: 7, from: 0, to: 172800000 };
   const trip = await queryData('trip', params, full.source);
   assert.deepEqual(Object.keys(trip).sort(), ['chargePoints', 'charges', 'drives', 'positions']);
-  assert.match(full.requests.find(q=>q.refId==='positions')!.rawSql, /AND ideal_battery_range_km IS NOT NULL/i);
+  assert.match(full.requests.find(q=>q.refId==='positions')!.rawSql, /AND p\.ideal_battery_range_km IS NOT NULL/i);
   const longer = fixture();
   await queryData('trip', {...params, to: params.to + 1}, longer.source);
   assert.deepEqual(longer.requests.map(q => q.refId), ['positions']);
@@ -303,7 +303,9 @@ test('incremental updates include the exact cursor before computing version usag
 test('drive and telemetry both select an individual vehicle and drive', async () => {
   const {source, requests} = fixture({drive: [{id: '12', from: '100', distance: '10.2', start: 1000, end: 2000,
     energy: '1.45', averageSpeed: '51', startSoc: '78', endSoc: '75', startRatedRange: '392.7', endRatedRange: '377.5',
-    startOdometer: '23000.2', endOdometer: '23010.4'}]});
+    startOdometer: '23000.2', endOdometer: '23010.4'}], positions: [
+    {time:2000, driveId:12, speed:25, distance:'1.2', ratedRange:'391.5', ratedEnergy:'0.17', elapsedSeconds:'120', energy:'0.18'}
+  ]});
   const data = await queryData('drive', {car: 7, id: 12}, source);
   assert.equal(data.drive.id, 12);
   assert.equal(data.drive.from, '100');
@@ -317,7 +319,9 @@ test('drive and telemetry both select an individual vehicle and drive', async ()
   assert.deepEqual([data.drive.startOdometer, data.drive.endOdometer], [23000.2, 23010.4]);
   assert.match(requests[0].rawSql, /d\.start_km AS "startOdometer", d\.end_km AS "endOdometer"/);
   assert.match(requests[1].rawSql, /car_id = 7.+drive_id = 12/);
-  assert.doesNotMatch(requests[1].rawSql, /ideal_battery_range_km IS NOT NULL/i);
+  assert.doesNotMatch(requests[1].rawSql, /WHERE[\s\S]*ideal_battery_range_km IS NOT NULL/i);
+  const [point] = data.positions;
+  assert.deepEqual([point.distance, point.ratedRange, point.ratedEnergy, point.elapsedSeconds, point.energy], [1.2,391.5,0.17,120,0.18]);
 });
 
 test('battery reports the available sample count and leaves unavailable readings null', async () => {

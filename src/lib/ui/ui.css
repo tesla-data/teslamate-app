@@ -3,6 +3,7 @@
   --bg:#f4f5f1; --surface:#fff; --surface-alt:#f2f4ef; --ink:#192824;
   --muted:#55655e; --line:#d9e0d8; --accent:#00674d; --tint:#dfefe6;
   --on-accent:#fff; --danger:#ae303d; --signal:#b3e970; --map:#e8eee9;
+  --power-positive:#b68600; --power-negative:#248448;
   font-family:"DM Sans","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
 }
 :root[data-theme=dark] {
@@ -10,6 +11,7 @@
   --bg:#121916; --surface:#1b2621; --surface-alt:#24312a; --ink:#ecf1e9;
   --muted:#b1bdb4; --line:#38483f; --accent:#8ad6ad; --tint:#254337;
   --on-accent:#112c20; --danger:#ff9aa5; --map:#263d33;
+  --power-positive:#f3c64a; --power-negative:#61cf8c;
 }
 * {box-sizing:border-box}
 body {margin:0;background:var(--bg);color:var(--ink)}

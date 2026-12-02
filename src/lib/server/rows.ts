@@ -44,7 +44,8 @@ const charge = projection({
 });
 const mapPoint = projection({ time: number, lat: nullableNumber, lon: nullableNumber, driveId: number });
 const driveTelemetry = projection({
-  speed: nullableNumber, power: nullableNumber, soc: nullableNumber, elevation: nullableNumber, temperature: nullableNumber
+  speed: nullableNumber, power: nullableNumber, soc: nullableNumber, elevation: nullableNumber, temperature: nullableNumber,
+  ratedRange: nullableNumber, ratedEnergy: nullableNumber, distance: nullableNumber, energy: nullableNumber, elapsedSeconds: nullableNumber
 });
 const chargePoint = projection({
   time: number, chargeId: number, power: nullableNumber, soc: nullableNumber,
