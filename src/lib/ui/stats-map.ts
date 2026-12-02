@@ -68,15 +68,23 @@ export function createStatsMap(host: HTMLElement, callbacks: {
 
   function drawPins() {
     symbols.clearLayers();
-    for (const group of groupPins(map, pins)) {
+    const groups = selected?.kind === 'drive'
+      ? [
+          ...groupPins(map, pins.filter(pin => !matches(pin.marker))),
+          ...groupPins(map, pins.filter(pin => matches(pin.marker)))
+        ]
+      : groupPins(map, pins);
+    for (const group of groups) {
       const first = group.anchor.marker;
       const multiple = group.markers.length > 1;
       const kind = group.markers.every(marker => marker.kind === first.kind) ? first.kind : 'mixed';
       const active = group.markers.some(matches);
       const title = multiple ? '查看此处的 ' + group.markers.length + ' 条记录' : callbacks.markerTitle(first);
+      const selectedEndpoints = active && selected?.kind === 'drive' && kind === 'mixed';
+      const glyph = selectedEndpoints ? '起终' : multiple ? group.markers.length : pinGlyph[first.kind];
       const icon = L.divIcon({
         className: 'stats-map-pin ' + kind + (active ? ' active' : ''), iconSize: [pinSize, pinSize],
-        html: '<span>' + (multiple ? group.markers.length : pinGlyph[first.kind]) + '</span>'
+        html: '<span>' + glyph + '</span>'
       });
       const symbol = L.marker(group.anchor.location, {icon, title, zIndexOffset: active ? 1000 : 0}).addTo(symbols);
       const element = symbol.getElement();
@@ -96,6 +104,36 @@ export function createStatsMap(host: HTMLElement, callbacks: {
     if (!bounds.isValid() || !host.clientWidth || !host.clientHeight) return;
     needsFit = false;
     map.fitBounds(bounds, {padding: [30, 30], maxZoom: 16, animate: false});
+  }
+
+  function fitPending() {
+    if (!needsFit || !host.clientWidth || !host.clientHeight) return;
+    if (selected?.kind === 'drive') {
+      const target = L.latLngBounds([]);
+      const route = routes.get(selected.id);
+      if (route) target.extend(route.line.getBounds());
+      for (const pin of pins) {
+        if (matches(pin.marker)) target.extend(pin.location);
+      }
+      if (target.isValid()) {
+        needsFit = false;
+        map.fitBounds(target, {paddingTopLeft: [36, 62], paddingBottomRight: [36, 34], maxZoom: 18, animate: false});
+        return;
+      }
+    }
+    fit();
+  }
+
+  function scheduleFit() {
+    needsFit = true;
+    // Svelte can expand the map from its empty state in the same update.
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(() => {
+      if (needsFit) {
+        map.invalidateSize({animate: false});
+        fitPending();
+      }
+    });
   }
 
   function setData(cells: FootprintCell[], markers: StatMarker[], positions: Point[]) {
@@ -148,21 +186,15 @@ export function createStatsMap(host: HTMLElement, callbacks: {
       const location = locate(marker.lat, marker.lon);
       if (location) pins.push({marker, location});
     }
-    needsFit = true;
-    // Svelte can expand the map from its empty state in the same update.
-    cancelAnimationFrame(fitFrame);
-    fitFrame = requestAnimationFrame(() => {
-      if (needsFit) {
-        map.invalidateSize({animate: false});
-        fit();
-      }
-    });
+    scheduleFit();
     highlight(selected);
     return bounds.isValid();
   }
 
   function highlight(value: Selection) {
+    const changed = selected?.kind !== value?.kind || selected?.id !== value?.id;
     selected = value;
+    if (changed && value?.kind === 'drive') scheduleFit();
     for (const [id, {line, casing, hit, color}] of routes) {
       const active = value?.kind === 'drive' && value.id === id;
       const muted = value !== null && !active;
@@ -172,11 +204,7 @@ export function createStatsMap(host: HTMLElement, callbacks: {
     }
     if (map.getZoom() === undefined) return;
     drawPins();
-    if (!value || !host.clientWidth || !host.clientHeight) return;
-    const target = value.kind === 'drive' ? routes.get(value.id)?.line.getBounds() : undefined;
-    if (target?.isValid()) {
-      if (!map.getBounds().intersects(target)) map.fitBounds(target, {padding: [30, 30], maxZoom: 16, animate: false});
-    } else {
+    if (value?.kind === 'charge' && host.clientWidth && host.clientHeight) {
       const pin = pins.find(pin => matches(pin.marker));
       if (pin && !map.getBounds().contains(pin.location)) map.panTo(pin.location, {animate: false});
     }
@@ -186,7 +214,7 @@ export function createStatsMap(host: HTMLElement, callbacks: {
   const observer = new ResizeObserver(() => {
     if (!host.clientWidth || !host.clientHeight) return;
     map.invalidateSize({pan: true, animate: false});
-    if (needsFit) fit();
+    fitPending();
   });
   observer.observe(host);
   return {
