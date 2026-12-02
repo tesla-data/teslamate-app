@@ -1,9 +1,9 @@
 import * as L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import type {Charge} from '../types.ts';
 import chargePin from './charge-pin.svg';
 import {fmt, minutes, modes, updatedAt} from './format.ts';
 import {groupPins, nearLongitude} from './map-pins.ts';
+import {createLeafletMap} from './leaflet-map.ts';
 
 type Pin = {charge: Charge; location: L.LatLngTuple};
 
@@ -31,12 +31,8 @@ function popupContent(charges: Charge[], onDetail: () => void) {
 }
 
 export function createChargeMap(host: HTMLElement, onDetail: () => void) {
-  const map = L.map(host, {zoomControl:false, minZoom:1, maxZoom:19, scrollWheelZoom:false});
+  const map = createLeafletMap(host);
   L.control.zoom({zoomInTitle:'放大地图', zoomOutTitle:'缩小地图'}).addTo(map);
-  map.attributionControl.setPrefix(false);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>'
-  }).addTo(map);
   const markers = L.layerGroup().addTo(map);
   let pins: Pin[] = [];
   let bounds = L.latLngBounds([]);

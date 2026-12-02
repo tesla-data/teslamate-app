@@ -2,7 +2,7 @@ import * as L from 'leaflet';
 import { cellToBoundary, isValidCell } from 'h3-js';
 import type { FootprintCell, Point, StatMarker } from '../types.ts';
 import { groupPins, nearLongitude } from './map-pins.ts';
-import 'leaflet/dist/leaflet.css';
+import { createLeafletMap } from './leaflet-map.ts';
 
 export type Selection = {kind: 'drive' | 'charge'; id: number} | null;
 type Pin = {marker: StatMarker; location: L.LatLngTuple};
@@ -17,11 +17,7 @@ export function createStatsMap(host: HTMLElement, callbacks: {
   markers: (markers: StatMarker[], trigger?: HTMLElement) => void;
   markerTitle: (marker: StatMarker) => string;
 }) {
-  const map = L.map(host, {zoomControl: false, minZoom: 1, maxZoom: 19, scrollWheelZoom: false});
-  map.attributionControl.setPrefix(false);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>'
-  }).addTo(map);
+  const map = createLeafletMap(host);
   const shapes = L.layerGroup().addTo(map), symbols = L.layerGroup().addTo(map);
   const renderer = L.canvas({padding: 0.2});
   let bounds = L.latLngBounds([]);
