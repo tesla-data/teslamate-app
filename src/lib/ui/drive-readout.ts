@@ -42,19 +42,30 @@ export function driveChartPoints(points: readonly Point[], singleDriveId?: numbe
 }
 
 export function driveElevationPoints(points: readonly Point[], singleDriveId?: number) {
-  const starts = new Map<number | undefined, {time: number; elevation: number}>();
-  for (const point of points) {
+  const readings = new Map<number | undefined, {start: number; previous?: number; endTime: number}>();
+  const indices = points.map((_, index) => index).sort((a, b) => points[a].time - points[b].time);
+  for (const index of indices) {
+    const point = points[index];
     if (point.elevation == null || !Number.isFinite(point.elevation)) continue;
     const id = point.driveId ?? singleDriveId;
-    const start = starts.get(id);
-    if (!start || point.time < start.time) starts.set(id, {time:point.time, elevation:point.elevation});
+    const drive = readings.get(id);
+    if (drive) drive.endTime = point.time;
+    else readings.set(id, {start:point.elevation, endTime:point.time});
   }
-  return points.map(point => {
-    const start = starts.get(point.driveId ?? singleDriveId);
-    const elevationChange = start && point.elevation != null && Number.isFinite(point.elevation)
-      ? point.elevation - start.elevation : null;
-    return {...point, elevationChange};
-  });
+  const result = points.map(point => ({...point, elevationChange:null as number | null}));
+  for (const index of indices) {
+    const point = result[index];
+    const id = point.driveId ?? singleDriveId;
+    const drive = readings.get(id);
+    if (!drive) continue;
+    if (point.elevation != null && Number.isFinite(point.elevation)) drive.previous = point.elevation;
+    const elevation = drive.previous;
+    if (elevation != null && point.time <= drive.endTime) {
+      point.elevation = elevation;
+      point.elevationChange = elevation - drive.start;
+    }
+  }
+  return result;
 }
 
 export function driveElevationReading(point: Point & {elevationChange: number | null}) {

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { driveWhPerKm, readProfile, updatedAt, when } from '../src/lib/ui/format.ts';
 import { driveChartPoints, driveElevationPoints, driveElevationReading, driveSpeedReading, drivePowerReading } from '../src/lib/ui/drive-readout.ts';
 
-test('elevation change uses the first recorded altitude in each drive and preserves gaps', () => {
+test('elevation carries the previous reading through internal gaps within each drive only', () => {
   const base = {lat:null, lon:null};
   const points = driveElevationPoints([
     {...base, time:30, driveId:1, elevation:80},
@@ -10,8 +10,14 @@ test('elevation change uses the first recorded altitude in each drive and preser
     {...base, time:10, driveId:1, elevation:100},
     {...base, time:20, driveId:1, elevation:135},
     {...base, time:15, driveId:2, elevation:500},
+    {...base, time:16, driveId:2, elevation:null},
+    {...base, time:17, driveId:1, elevation:null},
+    {...base, time:25, driveId:1},
+    {...base, time:35, driveId:1, elevation:null},
+    {...base, time:18, driveId:3, elevation:null},
   ]);
-  expect(points.map(point => point.elevationChange)).toEqual([-20,null,0,35,0]);
+  expect(points.map(point => point.elevation)).toEqual([80,null,100,135,500,null,100,135,null,null]);
+  expect(points.map(point => point.elevationChange)).toEqual([-20,null,0,35,0,null,0,35,null,null]);
   expect(driveElevationReading(points[0])).toBe('80m -20m');
   expect(driveElevationReading(points[3])).toBe('135m +35m');
 });
