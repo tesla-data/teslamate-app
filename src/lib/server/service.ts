@@ -191,7 +191,8 @@ function startOfCurrentMonth(now: number, timezone: string) {
 }
 
 type StatsArchive = DataMap['statsMonths'] & DataMap['statsMonthDays'];
-type StatsCache = StatsArchive & {credential:string; timezone:string; through:number};
+const STATS_CACHE_VERSION = 2;
+type StatsCache = StatsArchive & {version:number; credential:string; timezone:string; through:number};
 
 async function archivedStats(params: DataParams, through: number, ctx: ServiceContext, connection: GrafanaSource) {
   const timezone = params.timezone ?? 'UTC';
@@ -199,13 +200,13 @@ async function archivedStats(params: DataParams, through: number, ctx: ServiceCo
   const credential = await digest([connection.url,params.car,connection.key]);
   return coalesced(key + '/' + credential + '/' + timezone + '/' + through, async () => {
     const saved = await ctx.store.get<StatsCache>(key).catch(() => null);
-    const entry = saved?.credential === credential && saved.timezone === timezone &&
+    const entry = saved?.version === STATS_CACHE_VERSION && saved.credential === credential && saved.timezone === timezone &&
       Number.isSafeInteger(saved.through) && saved.through >= 0 && saved.through <= through &&
       Array.isArray(saved.months) && Array.isArray(saved.days) ? saved : null;
     if (entry?.through === through) return entry;
 
     const added = await ctx.query('statsArchive',{car:params.car,timezone,from:entry?.through ?? 0,to:through},connection);
-    const next: StatsCache = {credential,timezone,through,
+    const next: StatsCache = {version:STATS_CACHE_VERSION,credential,timezone,through,
       months:[...added.months,...(entry?.months ?? [])],days:[...added.days,...(entry?.days ?? [])]};
     await ctx.store.put(key,next).catch(() => {});
     return next;

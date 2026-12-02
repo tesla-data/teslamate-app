@@ -158,7 +158,7 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
     const midnight = `date_trunc('day', (d.start_date AT TIME ZONE 'UTC') AT TIME ZONE '${zone}') AT TIME ZONE '${zone}'`;
     const { days } = await query({ days: `SELECT ${millis(midnight)} AS time,
       count(*) AS drives, sum(d.duration_min) AS duration, sum(d.distance) AS distance,
-      sum(greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency) AS energy
+      sum((d.start_ideal_range_km - d.end_ideal_range_km) * c.efficiency) AS energy
       FROM drives d JOIN cars c ON c.id = d.car_id
       WHERE d.car_id = ${car} AND d.end_date IS NOT NULL AND ${interval}
       GROUP BY 1 ORDER BY 1` });

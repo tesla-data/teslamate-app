@@ -14,7 +14,7 @@ export function driveRows(car: number, condition: string, paging = '', extraColu
   return `SELECT d.id, ${millis('d.start_date')} AS start, ${millis('d.end_date')} AS "end",
     d.distance, d.duration_min AS duration, d.speed_max AS "maxSpeed", d.power_max AS "maxPower",
     CASE WHEN c.efficiency > 0 AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
-      THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy,
+      THEN (d.start_ideal_range_km - d.end_ideal_range_km) * c.efficiency END AS energy,
     coalesce(g1.name, a1.name, a1.road, a1.city) AS "from",
     coalesce(g2.name, a2.name, a2.road, a2.city) AS "to"${extraColumns}
     FROM (SELECT * FROM drives WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}
@@ -58,7 +58,7 @@ export function driveHistoryRows(car: number, condition: string, paging: string,
         SELECT d.distance, d.outside_temp_avg,
           CASE WHEN d.distance > 0 AND c.efficiency > 0
             AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
-            THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy
+            THEN (d.start_ideal_range_km - d.end_ideal_range_km) * c.efficiency END AS energy
         FROM drives d JOIN cars c ON c.id = d.car_id
         WHERE d.car_id = ${car} AND d.end_date IS NOT NULL
           AND d.start_date >= bounds.utc_start AND d.start_date < bounds.utc_end
@@ -139,11 +139,11 @@ export function positions(car: number, selection: Selection, mapOnly: boolean) {
     p.speed, p.power, p.battery_level AS soc, p.elevation, p.outside_temp AS temperature,
     p.rated_battery_range_km AS "ratedRange",
     CASE WHEN c.efficiency > 0 AND d.start_rated_range_km IS NOT NULL AND p.rated_battery_range_km IS NOT NULL
-      THEN greatest(d.start_rated_range_km - p.rated_battery_range_km, 0) * c.efficiency END AS "ratedEnergy",
+      THEN (d.start_rated_range_km - p.rated_battery_range_km) * c.efficiency END AS "ratedEnergy",
     CASE WHEN p.odometer >= d.start_km THEN p.odometer - d.start_km END AS distance,
     extract(epoch FROM p.date - d.start_date) AS "elapsedSeconds",
     CASE WHEN c.efficiency > 0 AND d.start_ideal_range_km IS NOT NULL AND p.ideal_battery_range_km IS NOT NULL
-      THEN greatest(d.start_ideal_range_km - p.ideal_battery_range_km, 0) * c.efficiency END AS energy
+      THEN (d.start_ideal_range_km - p.ideal_battery_range_km) * c.efficiency END AS energy
     FROM positions p JOIN drives d ON d.id = p.drive_id JOIN cars c ON c.id = p.car_id
     WHERE p.car_id = ${car} AND p.drive_id IS NOT NULL AND ${scope}`, 14000);
 }

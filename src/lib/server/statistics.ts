@@ -21,7 +21,7 @@ function periodRows(car: number, zone: string, range: Range, grain: 'day' | 'mon
     SELECT d.start_date, d.end_date, 'drive' AS kind, d.distance, d.duration_min AS duration, NULL::numeric AS added,
       d.outside_temp_avg, CASE WHEN d.distance > 0 AND c.efficiency > 0
         AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
-        THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy
+        THEN (d.start_ideal_range_km - d.end_ideal_range_km) * c.efficiency END AS energy
     FROM drives d JOIN cars c ON c.id = d.car_id WHERE d.car_id = ${car} AND ${overlap(range)}
     UNION ALL
     SELECT start_date, end_date, 'charge', NULL, NULL, charge_energy_added, outside_temp_avg, NULL

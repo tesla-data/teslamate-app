@@ -330,6 +330,24 @@ test('battery reports the available sample count and leaves unavailable readings
     {current: null, reference: null, samples: 0, lastSample: null, trend: [], health: null, range: null});
 });
 
+test('driving energy queries preserve negative range differences from regeneration', async () => {
+  const {source, requests} = fixture({
+    months:[{records:'[]'}], days:sql=>sql.includes('AS records') ? [{records:'[]'}] : [],
+    drive:[{id:1,start:1000,end:2000,distance:2,energy:'-0.3'}],
+    positions:[{time:2000,driveId:1,speed:25,energy:'-0.3',ratedEnergy:'-0.2'}]
+  });
+  const {drive,positions} = await queryData('drive',{car:1,id:1},source);
+  assert.equal(drive.energy,-0.3);
+  assert.equal(positions[0].energy,-0.3);
+  assert.equal(positions[0].ratedEnergy,-0.2);
+  await queryData('drives',{car:1},source);
+  await queryData('stats',{car:1},source);
+  await queryData('statsArchive',{car:1,from:0,to:60000},source);
+  for (const {rawSql} of requests) {
+    assert.doesNotMatch(rawSql,/greatest\(d\.start_(ideal|rated)_range_km/);
+  }
+});
+
 test('invalid numeric parameters are rejected before any Grafana request', async () => {
   const invalid: [QueryAction, DataParams][] = [['drive', {car: 2,id: NaN}], ['drives', {car: 2, page: -1}],
     ['trip', {car: 1, from: 100, to: 60}]];
