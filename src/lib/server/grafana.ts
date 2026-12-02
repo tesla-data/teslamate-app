@@ -84,11 +84,10 @@ function rows(value: unknown, refId: string): GrafanaRow[] {
   });
 }
 
-export async function runQueries(queries: Record<string, string>, { url, key, fetch: fetcher = globalThis.fetch }: GrafanaSource): Promise<Record<string, GrafanaRow[]>> {
+export async function connectGrafana({ url, key, fetch: fetcher = globalThis.fetch }: GrafanaSource) {
   const base = url.replace(/\/+$/, '');
-  async function request(path: string, payload?: object): Promise<unknown> {
+  async function request(path: string, payload?: object, phase = '数据源发现'): Promise<unknown> {
     const signal = AbortSignal.timeout(TIMEOUT_SECONDS * 1000);
-    const phase = payload ? Object.keys(queries).join(', ') + ' 查询' : '数据源发现';
     try {
       const response = await fetcher(base + path, {
         method: payload ? 'POST' : 'GET',
@@ -126,9 +125,15 @@ export async function runQueries(queries: Record<string, string>, { url, key, fe
     // A token with query permission may lack enumeration permission.
     datasource = { type:'grafana-postgresql-datasource', uid:'TeslaMate' };
   }
-  const payload = await request('/api/ds/query', {
-    queries: Object.entries(queries).map(([refId, rawSql]) => ({ refId, datasource, rawSql, format: 'table' }))
-  });
-  const results = object(object(payload).results);
-  return Object.fromEntries(Object.keys(queries).map(name => [name, rows(results[name],name)]));
+  return async (queries: Record<string, string>): Promise<Record<string, GrafanaRow[]>> => {
+    const payload = await request('/api/ds/query', {
+      queries: Object.entries(queries).map(([refId, rawSql]) => ({ refId, datasource, rawSql, format: 'table' }))
+    }, Object.keys(queries).join(', ') + ' 查询');
+    const results = object(object(payload).results);
+    return Object.fromEntries(Object.keys(queries).map(name => [name, rows(results[name],name)]));
+  };
+}
+
+export async function runQueries(queries: Record<string, string>, source: GrafanaSource) {
+  return (await connectGrafana(source))(queries);
 }

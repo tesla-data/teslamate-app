@@ -14,7 +14,8 @@ test('Grafana base URLs support public, private, Docker and proxy networks', () 
 });
 
 interface FixtureQuery { refId: string; datasource: { uid: string }; rawSql: string }
-function fixture(tables: Record<string, Record<string, unknown>[]> = {}) {
+type FixtureRows = Record<string, unknown>[];
+function fixture(tables: Record<string, FixtureRows | ((sql: string) => FixtureRows)> = {}) {
   const requests: FixtureQuery[] = [];
   const source: GrafanaSource = {
     url: 'https://grafana.example/prefix', key: 'test-only',
@@ -29,7 +30,8 @@ function fixture(tables: Record<string, Record<string, unknown>[]> = {}) {
       for (const q of queries) {
         requests.push(q);
         assert.equal(q.datasource.uid, 'custom');
-        const rows = tables[q.refId] ?? [];
+        const table = tables[q.refId] ?? [];
+        const rows = typeof table === 'function' ? table(q.rawSql) : table;
         const names = Object.keys(rows[0] ?? {});
         results[q.refId] = { frames: [{ schema: { fields: names.map(name => ({ name })) },
           data: { values: names.map(name => rows.map(row => row[name])) } }] };
@@ -39,6 +41,55 @@ function fixture(tables: Record<string, Record<string, unknown>[]> = {}) {
   };
   return { source, requests };
 }
+
+test('monthly history decodes charging-only months and uses the requested local calendar', async () => {
+  const {source, requests} = fixture({periods:[{records:JSON.stringify([
+    {period:'2026-02', distance:0, duration:0, drives:0, charges:2, chargeEnergy:'34.5', whPerKm:null}
+  ])}]});
+  const {months} = await queryData('statsMonths', {car:7, timezone:'Asia/Shanghai'}, source);
+  assert.deepEqual(months, [{period:'2026-02', distance:0, duration:0, drives:0, charges:2, chargeEnergy:34.5, whPerKm:null}]);
+  assert.match(requests[0].rawSql, /charging_processes/);
+  assert.match(requests[0].rawSql, /AT TIME ZONE 'Asia\/Shanghai'/);
+});
+
+test('month lists avoid the positions query and footprints aggregate 20-second buckets in one Grafana response', async () => {
+  const {source, requests} = fixture({
+    periods:[{records:'[]'}], markers:[{records:'[]'}],
+    buckets:[{records:JSON.stringify([[18000123,37.77594,-122.41795],[47000000,37.77594,-122.41795]])}]
+  });
+  const params = {car:7, from:0, to:60000, timezone:'UTC'};
+  assert.deepEqual(await queryData('statsMonthDays', params, source), {days:[]});
+  assert.deepEqual(requests.splice(0).map(query=>query.refId), ['periods']);
+
+  const {cells} = await queryData('statsMonthFootprint', params, source);
+  assert.deepEqual(cells, [{cell:'8828308281fffff', time:47000}]);
+  assert.deepEqual(requests.map(query=>query.refId), ['markers','buckets']);
+  const sql = requests[1].rawSql;
+  assert.match(sql, /floor\(extract\(epoch FROM date\) \/ 20\)/i);
+  assert.match(sql, /avg\(latitude\)/i);
+  assert.match(sql, /avg\(longitude\)/i);
+  assert.match(sql, /max\(date\)/i);
+  assert.match(sql, /json_agg\(json_build_array/i);
+  assert.doesNotMatch(sql, /drive_id IS NOT NULL|LIMIT/i);
+});
+
+test('day detail retains every valid drive observation and records overlapping midnight', async () => {
+  const marker = {kind:'end', id:9, time:1100, lat:0, lon:0, label:'车库'};
+  const {source, requests} = fixture({
+    observations:[{id:1,micros:1000999,lat:0,lon:0,driveId:9,available:2},{id:2,micros:1100000,lat:0,lon:0,driveId:9,available:2}],
+    markers:[{records:JSON.stringify([marker])}],
+    drives:[{records:'[{"id":9,"start":900,"end":1100,"distance":1}]'}], charges:[{records:'[]'}]
+  });
+  const day = await queryData('statsDay',{car:7,from:1000,to:2000},source);
+  assert.deepEqual(day.positions, [{time:1000,lat:0,lon:0,driveId:9},{time:1100,lat:0,lon:0,driveId:9}]);
+  assert.deepEqual(day.markers,[marker]);
+  assert.equal(day.drives[0].start,900);
+  assert.doesNotMatch(requests.find(q=>q.refId==='observations')!.rawSql, /avg\(/i);
+  for (const {rawSql} of requests.filter(q => q.refId === 'drives' || q.refId === 'charges')) {
+    assert.match(rawSql, /end_date >=/);
+    assert.match(rawSql, /start_date </);
+  }
+});
 
 test('each live query discovers the current Grafana datasource', async () => {
   const paths: string[] = [];

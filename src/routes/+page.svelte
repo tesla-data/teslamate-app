@@ -8,7 +8,7 @@
   import VehiclePicker from '$lib/ui/VehiclePicker.svelte';
   import {CHARGE_BATCH_SIZE,chargeHistory,chargeRanges,type ChargeRange} from '$lib/ui/charge-history.ts';
   import {clearOverviews,loadOverview,saveOverview} from '$lib/ui/overview-cache.ts';
-  import {nav,localDate,dayRange,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
+  import {nav,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
   import type { Vehicle, DataParams } from '$lib/types.ts';
   import '$lib/ui/ui.css';
 
@@ -27,7 +27,7 @@
   let mobileNavOpen=false;
   let mobileNav: HTMLDivElement, mobileNavToggle: HTMLButtonElement;
   let pageHeading: HTMLDivElement;
-  let start='', end='';
+  let statsRevision=0;
   let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
   const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
   $: matchingCharges = data?.action === 'charges' ? chargeHistory(data.charges,chargeRange) : null;
@@ -60,11 +60,6 @@
       if (url && key) {profiles=[{id:profileId(),url,key}];save()}
     }
   }
-  function defaults() {
-    const today = new Date(), first = new Date(today);
-    first.setDate(first.getDate()-29);
-    start=localDate(first);end=localDate(today);chargeRange='all';
-  }
   function parseRoute(): {tab: ViewAction | 'settings'; record: number | null} {
     const [tab,search=''] = window.location.hash.slice(1).split('?');
     const next = tab==='settings' ? tab : nav.find(n=>n[0]===tab)?.[0] ?? 'overview';
@@ -76,7 +71,7 @@
     mobileNavOpen=false;
     view=tab; id=record;
     if(tabChanged || force) {
-      defaults(); refresh();
+      chargeRange='all'; refresh();
     } else if(recordChanged) loadDetail();
   }
   function closeMobileNav() {
@@ -101,11 +96,6 @@
     if (chargeRange===value) return;
     chargeRange=value;
     chargeLimit=CHARGE_BATCH_SIZE;resetRecord();
-  }
-  function applyFilter() {
-    try {dayRange(start,end)}
-    catch(err){error=messageOf(err);return}
-    resetRecord();refresh();
   }
   function remember(profile: Profile) {
     connection=profile;
@@ -178,6 +168,7 @@
     queryController?.abort();data=null;error='';loading=false;loadingMore=false;loadMoreError='';loadDetail();
     chargeLimit=CHARGE_BATCH_SIZE;
     if (!connection || view==='settings' || !car) return;
+    if (view==='stats') {statsRevision++; return}
     const profile = connection;
     const vehicleId = car;
     if (view==='overview') data=loadOverview(profile.id,vehicleId);
@@ -185,8 +176,7 @@
     loading=true;
     try {
       const params: DataParams={car};
-      if (view==='drives' || view==='stats') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (view==='stats') Object.assign(params,dayRange(start,end));
+      if (view==='drives') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
       const result=await request(view,profile,params,abort.signal);
       if (abort.signal.aborted) return;
       data=result;
@@ -270,6 +260,16 @@
       {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
       {:else if !connection || car===null || view==='settings'}
         <Settings {profiles} {showFullVin} {setShowFullVin} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
+      {:else if view==='stats'}
+        {#await import('$lib/ui/StatsExplorer.svelte')}
+          <section class="tm-panel" role="status">正在打开行驶统计…</section>
+        {:then module}
+          {#key JSON.stringify([connection.id,connection.url,connection.key,car])}
+            <module.default {connection} {car} revision={statsRevision}/>
+          {/key}
+        {:catch}
+          <p class="tm-msg error" role="alert">统计页面加载失败，请刷新页面重试。</p>
+        {/await}
       {:else}
         {#if view==='charges'}
           <div class="tm-filters tm-charge-ranges" role="group" aria-label="充电时间范围">
@@ -277,10 +277,6 @@
               <button class="tm-btn" class:primary={chargeRange===value} type="button" aria-pressed={chargeRange===value} on:click={()=>changeChargeRange(value)}>{label}</button>
             {/each}
           </div>
-        {:else if view==='stats'}
-          <form class="tm-filters" on:submit|preventDefault={applyFilter}>
-            <label>开始日期<input type="date" required bind:value={start}/></label><label>结束日期<input type="date" required min={start} bind:value={end}/></label><button class="tm-btn">应用筛选</button>
-          </form>
         {/if}
         <div class="tm-stack">
           {#if loading && !data}<section class="tm-panel" role="status">正在读取车辆数据…</section>

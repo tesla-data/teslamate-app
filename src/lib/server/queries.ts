@@ -4,8 +4,8 @@ import type { SessionCursor } from './session-cursor.ts';
 type Interval = { from: number; to: number };
 type Selection = { id: number } | Interval;
 export const millis = (field: string) => `(extract(epoch from ${field}) * 1000)::bigint`;
-const micros = (field: string) => `(extract(epoch from ${field}) * 1000000)::bigint`;
-const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZONE 'UTC')`;
+export const micros = (field: string) => `(extract(epoch from ${field}) * 1000000)::bigint`;
+export const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZONE 'UTC')`;
 export const between = (field: string, from: number, to: number) =>
   `${field} >= ${dateAt(from)} AND ${field} < ${dateAt(to)}`;
 

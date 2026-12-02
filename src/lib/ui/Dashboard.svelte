@@ -4,7 +4,7 @@
   import Metrics from './Metrics.svelte';
   import SoftwareUpdates from './SoftwareUpdates.svelte';
   import StateHistory from './StateHistory.svelte';
-  import {fmt,updatedAt,minutes,nav,type DashboardResult} from './format.ts';
+  import {fmt,updatedAt,nav,type DashboardResult} from './format.ts';
   import type { PlotPoint } from '$lib/timeline.ts';
   import type { Vehicle } from '$lib/types.ts';
   import {estimatedFullRange} from '$lib/range.ts';
@@ -116,14 +116,6 @@
         xKey={mileage?'odometer':'time'} xUnit="km" compress={false} showMetricButtons={false} formatTime={batteryDate}
         formatSample={batterySampleReadout(vehicle?.ratedWhPerKm)}/>{/if}
     </section>
-  </div>
-{:else if data.action === 'stats'}
-  <div class="tm-stack">
-    <Metrics items={[['行驶里程',fmt(data.distance),'km'],['总时长',minutes(data.duration)],['行程',fmt(data.drives),'次'],['累计能耗',fmt(data.energy),'kWh']]}/>
-    <section class="tm-panel"><h2>每日里程</h2>
-    {#if data.days?.length}<Chart points={data.days} series={[{key:'distance',label:'里程',unit:'km'}]} compress={false}/>
-      <div class="tm-scroll"><table class="tm-rows"><thead><tr><th>日期</th><th>里程</th><th>驾驶时长</th><th>行程数</th></tr></thead><tbody>{#each [...data.days].reverse() as d}<tr><td>{new Date(d.time).toLocaleDateString('zh-CN')}</td><td>{fmt(d.distance)} km</td><td>{minutes(d.duration)}</td><td>{fmt(d.drives)}</td></tr>{/each}</tbody></table></div>
-    {:else}<div class="tm-empty">这个时段没有行驶统计</div>{/if}</section>
   </div>
 {:else if data.action === 'updates'}
   <SoftwareUpdates updates={data.updates} {currentOdometer}/>

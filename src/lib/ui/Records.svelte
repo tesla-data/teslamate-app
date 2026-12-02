@@ -1,13 +1,10 @@
 <script lang="ts">
   import {tick} from 'svelte';
   import TripView from './TripView.svelte';
-  import TrackMap from '$lib/TrackMap.svelte';
-  import ChargeCurve from './ChargeCurve.svelte';
-  import chargePin from './charge-pin.svg';
-  import Metrics from './Metrics.svelte';
+  import ChargeDetail from './ChargeDetail.svelte';
   import Icon from './Icon.svelte';
   import type {DriveHistoryRow} from '$lib/types.ts';
-  import {fmt,metricRange,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
+  import {fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
   export let data: ListResult;
   export let detail: DetailResult | null;
   export let detailError: string;
@@ -129,23 +126,7 @@
     {:else if detail?.action === 'drive'}
       <TripView data={detail}/>
     {:else if detail?.action === 'charge'}
-      {@const charge = detail.charge}
-      {@const averagePower = charge.energy != null && charge.duration != null && charge.duration > 0
-        ? charge.energy * 60 / charge.duration : null}
-      <section class="tm-panel charge-summary">
-        <h2>{charge.address || '充电详情'}{#if charge.mode==='dc'}{@render dcBolt()}{/if}</h2>
-        <p class="tm-msg">{when(charge.start)} — {when(charge.end)}</p>
-        <Metrics items={[
-          ['充入电量',fmt(charge.energy),'kWh'],['时长',minutes(charge.duration)],
-          ['平均功率',fmt(averagePower),'kW'],['温度',fmt(charge.averageOutsideTemperature),'°C'],
-          ['电量',metricRange(charge.startSoc,charge.endSoc,'%')],
-          ['表显里程',metricRange(charge.startRatedRange,charge.endRatedRange,'km')]
-        ]}/>
-      </section>
-      <section class="tm-panel"><h2>充电位置</h2>
-        <TrackMap marker={{lat:charge.lat,lon:charge.lon,icon:chargePin,label:'充电位置地图',grayscale:charge.mode==='ac'}}/>
-      </section>
-      <ChargeCurve points={detail.points ?? []}/>
+      <ChargeDetail {detail}/>
     {:else}<section class="tm-panel"><h2>{driving?'行程详情':'充电详情'}</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
   </div>
 </div>
@@ -156,13 +137,6 @@
   .drive-day {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:12px 0 0;padding:8px;border-radius:6px;background:var(--surface-alt);font-size:13px;font-variant-numeric:tabular-nums}
   .drive-day span {color:var(--muted);font-weight:500;white-space:nowrap}
   .list-end {height:1px}
-  .charge-summary {container:charge-summary / inline-size}
-  .charge-summary :global(.tm-metrics) {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .charge-summary :global(.tm-metric) {padding:11px 9px;overflow-wrap:anywhere}
-  .charge-summary :global(.tm-metric strong) {font-size:clamp(18px,4.5cqi,28px)}
-  @container charge-summary (min-width:645px) {
-    .charge-summary :global(.tm-metrics) {grid-template-columns:repeat(3,minmax(0,1fr))}
-  }
   @media(min-width:761px) {
     .tm-detail {position:sticky;top:var(--record-detail-top,16px);min-width:0;max-height:calc(100dvh - max(72px,var(--record-detail-top,16px) + 16px));overflow:auto}
   }

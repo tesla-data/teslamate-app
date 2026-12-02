@@ -1,0 +1,11 @@
+.stats-split {display:grid;grid-template-columns:minmax(225px,.8fr) minmax(0,1.35fr);align-items:start;gap:16px}
+.stats-split > .tm-panel {margin:0}
+.stats-panel-title {display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:12px}
+.stats-panel-title h2 {margin:0}
+.stats-panel-title span {font-size:12px;color:var(--muted)}
+.stats-map-panel {position:sticky;top:12px}
+@media(max-width:760px) {
+  .stats-split {grid-template-columns:minmax(0,1fr)}
+  .stats-split.is-map .stats-list-panel,.stats-split.is-list .stats-map-panel,.stats-split.has-detail .stats-list-panel {display:none}
+  .stats-map-panel {position:static}
+}

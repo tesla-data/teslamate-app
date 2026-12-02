@@ -26,6 +26,18 @@ function fixture() {
   return {files, calls, store, query};
 }
 const base = {url:'https://example.org/grafana/', key:'test-key', car:1, from:1};
+test('statistics routes forward validated calendar parameters to the selected vehicle query', async () => {
+  const calls: unknown[] = [];
+  const ctx = {...fixture(), query:(async (action, params) => {
+    calls.push({action, params});
+    return {};
+  }) as ServiceContext['query']};
+  for (const action of ['statsMonths','statsMonth','statsMonthDays','statsMonthFootprint','statsDay'] as const) {
+    await handleAction(action, {...base,to:100,timezone:'Asia/Shanghai'}, ctx);
+    expect(calls.at(-1)).toEqual({action,params:{car:1,from:1,to:100,timezone:'Asia/Shanghai'}});
+    await expect(handleAction(action, {...base,timezone:'invalid/timezone'}, ctx)).rejects.toMatchObject({status:400});
+  }
+});
 test('exactly 48h includes detail; longer shares persist only public map points', async () => {
   const ctx = fixture();
   for (const extra of [0, 1]) {

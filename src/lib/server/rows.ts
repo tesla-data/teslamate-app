@@ -1,5 +1,5 @@
 import { DataError, type GrafanaRow } from './grafana.ts';
-import type { ChargeMode } from '../types.ts';
+import type { ChargeMode, StatMarker } from '../types.ts';
 
 function number(value: unknown): number {
   const n = typeof value === 'number' ? value :
@@ -52,6 +52,13 @@ const chargePoint = projection({
   energyAdded: nullableNumber, heating: value => nullableNumber(value) === 1
 });
 export const projections = {
+  periods: projection({ period:text, drives:number, distance:number, duration:number, charges:number,
+    chargeEnergy:nullableNumber, whPerKm:nullableNumber }),
+  markers: projection({kind:(value): StatMarker['kind'] => {
+    if (value === 'start' || value === 'end' || value === 'charge') return value;
+    throw new DataError(502, 'Grafana 地图标记类型无效');
+  }, id:number, time:number, lat:number, lon:number, label:text}),
+  observations: projection({id:number, micros:number, lat:number, lon:number, driveId:nullableNumber, available:number}),
   vehicles: projection({ id: number, name: text, model: nullableText, ratedWhPerKm: nullableNumber }),
   overview, latest: projection({ efficiency: nullableNumber, soc: nullableNumber, range: nullableNumber }), drives: drive, charges: charge,
   drive: (row: GrafanaRow) => ({...drive(row), energy: nullableNumber(row.energy), averageSpeed: nullableNumber(row.averageSpeed),

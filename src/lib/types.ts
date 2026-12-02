@@ -132,6 +132,24 @@ export interface DayStat extends ChartPoint {
   duration: number | null;
   energy: number | null;
 }
+export interface PeriodStat {
+  period: string;
+  distance: number;
+  duration: number;
+  drives: number;
+  charges: number;
+  chargeEnergy: number | null;
+  whPerKm: number | null;
+}
+export interface FootprintCell { cell: string; time: number }
+export interface StatMarker {
+  kind: 'start' | 'end' | 'charge';
+  id: number;
+  time: number;
+  lat: number;
+  lon: number;
+  label: string;
+}
 export interface SoftwareUpdate {
   id: number;
   time: number;
@@ -163,6 +181,11 @@ export interface DataMap {
   trip: TripData;
   battery: BatteryData;
   stats: { drives: number; distance: number; duration: number; energy: number; days: DayStat[] };
+  statsMonths: { months: PeriodStat[] };
+  statsMonthDays: { days: PeriodStat[] };
+  statsMonthFootprint: { cells: FootprintCell[]; markers: StatMarker[] };
+  statsMonth: DataMap['statsMonthDays'] & DataMap['statsMonthFootprint'];
+  statsDay: { positions: Point[]; drives: Drive[]; charges: Charge[]; markers: StatMarker[] };
   updates: { updates: SoftwareUpdate[] };
 }
 export type DataAction = keyof DataMap;

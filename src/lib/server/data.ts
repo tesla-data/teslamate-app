@@ -1,6 +1,7 @@
 import { DataError, runQueries } from './grafana.ts';
 import { historicalBatteryEstimates, summarizeBattery } from './battery.ts';
 import { projections, type RowMap } from './rows.ts';
+import { statistics } from './statistics.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
   batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveDetail, driveHistoryRows, driveRows,
@@ -30,9 +31,9 @@ function integer(value: unknown, name: string, min: number, max: number): number
 
 function readRange(raw: DataParams, action: QueryAction) {
   const now = Date.now();
-  const share = ['positions', 'trip'].includes(action);
-  const from = integer(raw.from ?? (share ? undefined : 0), 'from', 0, maxTime);
-  const to = integer(raw.to ?? (share ? undefined : now), 'to', 1, maxTime);
+  const explicit = ['positions', 'trip', 'statsMonth', 'statsMonthDays', 'statsMonthFootprint', 'statsDay'].includes(action);
+  const from = integer(raw.from ?? (explicit ? undefined : 0), 'from', 0, maxTime);
+  const to = integer(raw.to ?? (explicit ? undefined : now), 'to', 1, maxTime);
   if (to <= from) throw new DataError(400, '结束时间须晚于开始时间');
   return { from, to };
 }
@@ -125,6 +126,15 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
       ...(hasMore && last ? {next: {before: last.startMicros, id: last.id}} : {})};
   }
   const range = readRange(raw, action);
+  if (action === 'statsMonths' || action === 'statsMonth' || action === 'statsMonthDays' ||
+      action === 'statsMonthFootprint' || action === 'statsDay') {
+    if (action !== 'statsMonths' && action !== 'statsDay' && range.to - range.from > 32 * DAY) {
+      throw new DataError(400,'月度统计的时间范围不能超过 32 天');
+    }
+    const zone = raw.timezone ?? 'UTC';
+    if (!/^[A-Za-z0-9_+/.-]+$/.test(zone)) throw new DataError(400,'统计时区无效');
+    return statistics(action, car, range, zone, source);
+  }
   const interval = between('start_date', range.from, range.to);
   if (action === 'positions' || action === 'trip') {
     if (action === 'positions' || range.to - range.from > 2 * DAY) {

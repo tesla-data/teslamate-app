@@ -25,7 +25,8 @@ type PublicAction = Exclude<DataAction, 'trip'>;
 type ServiceResult = Cached<DataMap[PublicAction]> | {path:string} | {ok:true};
 
 const HOUR = 3600000;
-const publicActions = new Set<string>(['vehicles', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery', 'stats', 'updates', 'positions'] satisfies PublicAction[]);
+const publicActions = new Set<string>(['vehicles', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery',
+  'stats', 'statsMonths', 'statsMonth', 'statsMonthDays', 'statsMonthFootprint', 'statsDay', 'updates', 'positions'] satisfies PublicAction[]);
 const inFlight = new Map<string, Promise<unknown>>();
 
 export function fail(status: number, message: string) {
@@ -193,7 +194,7 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     return {ok:true};
   }
   const params = paramsFor(action === 'charges' ? {car:body.car} : body);
-  if ((action === 'stats' || action === 'drives') && body.timezone != null) {
+  if ((action.startsWith('stats') || action === 'drives') && body.timezone != null) {
     if (typeof body.timezone !== 'string') throw fail(400,'统计时区无效');
     try { params.timezone = new Intl.DateTimeFormat('en',{timeZone:body.timezone}).resolvedOptions().timeZone; }
     catch { throw fail(400,'统计时区无效'); }
