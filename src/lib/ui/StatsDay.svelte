@@ -1,7 +1,7 @@
 <script lang="ts">
   import type {PeriodStat,Point,Drive,Charge,StatMarker} from '../types.ts';
   import ActivityTimeline from './ActivityTimeline.svelte';
-  import {timeline,timeLabel,type ActivitySelection as Selection} from './activity-timeline.ts';
+  import {isShortDrive,timeline,timeLabel,type ActivitySelection as Selection} from './activity-timeline.ts';
   import {fmt} from './format.ts';
   import Icon from './Icon.svelte';
   import StatsMap from './StatsMap.svelte';
@@ -13,6 +13,7 @@
   export let summary: PeriodStat | undefined;
   export let positions: Point[];
   export let drives: Drive[];
+  export let hideShortDrives: boolean;
   export let charges: Charge[];
   export let markers: StatMarker[];
   export let mode: 'list' | 'map';
@@ -24,7 +25,10 @@
   export let onBack: () => void;
 
   const dateLabel = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
-  $: events = timeline(drives,charges);
+  $: hiddenIds = new Set(hideShortDrives ? drives.filter(isShortDrive).map(drive => drive.id) : []);
+  $: events = timeline(hiddenIds.size ? drives.filter(drive => !hiddenIds.has(drive.id)) : drives,charges);
+  $: visiblePositions = hiddenIds.size ? positions.filter(p => p.driveId == null || !hiddenIds.has(p.driveId)) : positions;
+  $: visibleMarkers = hiddenIds.size ? markers.filter(m => m.kind === 'charge' || !hiddenIds.has(m.id)) : markers;
   $: selectedEvent = focus && events.find(event => event.kind === focus?.kind && event.id === focus.id);
 </script>
 
@@ -41,7 +45,7 @@
     </section>
     <section class="tm-panel stats-map-panel" hidden={showDetail}>
       <div class="stats-panel-title"><h2>当日轨迹</h2></div>
-      <StatsMap {positions} {markers} selected={focus}
+      <StatsMap positions={visiblePositions} markers={visibleMarkers} selected={focus}
         onMarker={marker => onFocus({kind:marker.kind === 'charge' ? 'charge' : 'drive',id:marker.id})}
         onDrive={id => onFocus({kind:'drive',id})}/>
       {#if selectedEvent}

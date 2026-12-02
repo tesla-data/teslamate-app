@@ -8,6 +8,7 @@
   import type {Charge, DriveHistoryRow} from '$lib/types.ts';
   import {celsius,localDate,fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
   export let recentCharges: Charge[];
+  export let hideShortDrives: boolean;
   export let recordKind: ActivitySelection['kind'];
   export let data: ListResult;
   export let detail: DetailResult | null;
@@ -27,7 +28,7 @@
   $: driving = data.action === 'drives';
   const batchSize = 20;
   let activityLimit = batchSize;
-  $: activities = data.action === 'drives' ? recentTimeline(data.drives,recentCharges,!!data.next) : [];
+  $: activities = data.action === 'drives' ? recentTimeline(data.drives,recentCharges,!!data.next,hideShortDrives) : [];
   $: days = data.action === 'drives' ? groupByDay(activities.slice(0,activityLimit),data.drives) : [];
   $: moreActivities = activities.length > activityLimit;
   $: syncRecordScroll(id,recordKind);
@@ -116,7 +117,7 @@
         </h3>
         <ActivityTimeline events={rows} {day} focus={id===null ? null : {kind:recordKind,id}}
           onDetail={(record,row) => openRecord(record.id,row,record.kind)}/>
-      {:else}<div class="tm-empty">暂无行驶或充电记录</div>{/each}
+      {:else}{#if !data.next}<div class="tm-empty">暂无行驶或充电记录</div>{/if}{/each}
     {:else}
       {#each data.charges as row (row.id)}
         <button class="tm-record" class:selected={id===row.id} on:click={event=>openRecord(row.id,event.currentTarget)}>

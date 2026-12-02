@@ -15,3 +15,13 @@ test('recent records interleave types and defer charges older than an incomplete
 test('charges appear when there are no drives', () => {
   expect(recentTimeline([], [older, charge], false).map(row => row.id)).toEqual([1,2]);
 });
+
+test('short-drive filtering uses unrounded km and preserves the original paging boundary', () => {
+  const drives = [0.1, null, 0.0999, 0].map((distance,index) => ({
+    ...drive, id:index+1, start:400-index*100, distance
+  }));
+  const ids = (enabled: boolean) => recentTimeline(drives,[charge,older],true,enabled)
+    .map(row => row.kind + row.id);
+  expect(ids(true)).toEqual(['drive1','drive2','charge1']);
+  expect(ids(false)).toEqual(['drive1','drive2','drive3','charge1','drive4']);
+});

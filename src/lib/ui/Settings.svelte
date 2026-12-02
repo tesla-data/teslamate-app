@@ -10,6 +10,8 @@
   export let busy = false;
   export let showFullVin = false;
   export let setShowFullVin: (value: boolean) => void;
+  export let hideShortDrives: boolean;
+  export let setHideShortDrives: (value: boolean) => void;
   let editing = '', url = '', key = '', show = false;
   function edit(p: Profile) {editing=p.id;url=p.url;key=p.key;show=false}
   function clear() {editing='';url='';key='';show=false}
@@ -37,6 +39,11 @@
 <section class="tm-panel">
   <h2>车辆信息</h2>
   <label><input type="checkbox" checked={showFullVin} on:change={event=>setShowFullVin(event.currentTarget.checked)}/> 显示完整车辆序列号</label>
+</section>
+
+<section class="tm-panel">
+  <h2>行程显示</h2>
+  <label><input type="checkbox" checked={hideShortDrives} on:change={event=>setHideShortDrives(event.currentTarget.checked)}/> 隐藏不足 100 米的行程</label>
 </section>
 
 <style>

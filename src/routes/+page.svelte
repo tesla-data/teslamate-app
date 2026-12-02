@@ -15,6 +15,8 @@
   const profileKey='tm-connections-v1', currentKey='tm-active-connection';
   const showFullVinKey='tm-show-full-vin';
   let showFullVin=false;
+  const hideShortDrivesKey='tm-hide-short-drives';
+  let hideShortDrives=true;
   let profiles: Profile[] = [], connection: Profile | null = null;
   let vehicles: Vehicle[] = [], car: number | null = null;
   let view: ViewAction | 'settings' = 'overview', id: number | null = null;
@@ -51,6 +53,10 @@
   function setShowFullVin(value: boolean) {
     showFullVin=value;
     localStorage.setItem(showFullVinKey,String(value));
+  }
+  function setHideShortDrives(value: boolean) {
+    hideShortDrives=value;
+    localStorage.setItem(hideShortDrivesKey,String(value));
   }
   function restore() {
     try {
@@ -216,6 +222,7 @@
   }
   onMount(()=>{
     showFullVin=localStorage.getItem(showFullVinKey)==='true';
+    hideShortDrives=localStorage.getItem(hideShortDrivesKey)!=='false';
     restore();
     const saved=profiles.find(p=>p.id===localStorage.getItem(currentKey)) || profiles[0];
     if (saved?.vehicles?.length) {
@@ -270,13 +277,13 @@
       {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{data?.action==='overview' ? '刷新失败，当前显示上次获取的数据。' : ''}{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
       {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
       {:else if !connection || car===null || view==='settings'}
-        <Settings {profiles} {showFullVin} {setShowFullVin} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
+        <Settings {profiles} {showFullVin} {setShowFullVin} {hideShortDrives} {setHideShortDrives} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
       {:else if view==='stats'}
         {#await import('$lib/ui/StatsExplorer.svelte')}
           <section class="tm-panel" role="status">正在打开行驶统计…</section>
         {:then module}
           {#key JSON.stringify([connection.id,connection.url,connection.key,car])}
-            <module.default {connection} {car} revision={statsRevision}/>
+            <module.default {connection} {car} {hideShortDrives} revision={statsRevision}/>
           {/key}
         {:catch}
           <p class="tm-msg error" role="alert">统计页面加载失败，请刷新页面重试。</p>
@@ -296,7 +303,7 @@
             {#if recentChargeCache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(recentChargeCache.savedAt)} 保存的充电记录。</p>{/if}
             {#if records}
               {#key records.action==='charges' ? chargeRange : records.action}
-                <Records data={records} {recentCharges} {recordKind} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
+                <Records data={records} {recentCharges} {hideShortDrives} {recordKind} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
               {/key}
             {:else if data.action!=='drives' && data.action!=='charges'}
               <Dashboard {data} {vehicle} {showFullVin}

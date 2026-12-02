@@ -10,7 +10,7 @@
   import {monthRange,parseStatsRoute,statsHash,type StatsRecord,type StatsRoute} from './stats-route.ts';
   import {statsResource} from './stats-resource.svelte.ts';
 
-  let {connection,car,revision}:{connection:Profile;car:number;revision:number}=$props();
+  let {connection,car,revision,hideShortDrives}:{connection:Profile;car:number;revision:number;hideShortDrives:boolean}=$props();
   let route=$state<StatsRoute>(parseStatsRoute(typeof window==='undefined'?'#stats':window.location.hash));
   let attempt=$state(0);
   let daysAttempt=$state(0), footprintAttempt=$state(0);
@@ -120,7 +120,7 @@
   <div>
     {@render cache(daily.data)}
     {#if daily.data}
-      <StatsDay day={route.day} summary={monthly.data?.days.find(d=>d.period===route.day)}
+      <StatsDay {hideShortDrives} day={route.day} summary={monthly.data?.days.find(d=>d.period===route.day)}
         positions={daily.data.positions} drives={daily.data.drives} charges={daily.data.charges} markers={daily.data.markers}
         mode={route.dayView} focus={route.focus} showDetail={route.detail}
         onMode={mode=>navigate({...route,dayView:mode},true)} onFocus={focus=>navigate({...route,focus},true)}

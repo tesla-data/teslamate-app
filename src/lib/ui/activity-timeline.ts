@@ -23,8 +23,12 @@ export function timeline(drives: Drive[], charges: Charge[]) {
 
 export type Activity = ReturnType<typeof timeline>[number];
 
-export function recentTimeline(drives: Drive[], charges: Charge[], hasMoreDrives: boolean) {
+export function isShortDrive(drive: Drive) {
+  return drive.distance != null && drive.distance < 0.1;
+}
+
+export function recentTimeline(drives: Drive[], charges: Charge[], hasMoreDrives: boolean, hideShortDrives = true) {
   const oldestDrive = drives.at(-1)?.start ?? -Infinity;
   const available = hasMoreDrives ? charges.filter(charge => charge.start >= oldestDrive) : charges;
-  return timeline(drives, available).reverse();
+  return timeline(hideShortDrives ? drives.filter(drive => !isShortDrive(drive)) : drives, available).reverse();
 }
