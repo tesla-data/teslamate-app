@@ -64,9 +64,9 @@
       profiles = Array.isArray(stored) ? stored.map(readProfile).filter(p=>p!==null) : [];
     } catch {profiles=[]}
     if (!profiles.length) {
-      const url = localStorage.getItem('teslamate_api_urlbase');
-      const key = localStorage.getItem('teslamate_apikey');
-      if (url && key) {profiles=[{id:profileId(),url,key}];save()}
+      const url = localStorage.getItem('teslamate_api_urlbase')?.trim();
+      const key = localStorage.getItem('teslamate_apikey')?.trim();
+      if (url && key) remember({id:profileId(),url,key});
     }
   }
   function parseRoute(): {tab: ViewAction | 'settings'; record: number | null; kind:'drive' | 'charge'} {
@@ -230,8 +230,10 @@
       car=vehicles.find(v=>v.id===saved.car)?.id ?? vehicles[0].id;
     }
     route(true);
-    if(saved) connect(saved,false,connection!==null);
-    ready=true;
+    ready=!saved || car!==null;
+    if(saved) {
+      void connect(saved,false,car!==null).finally(()=>{ready=true});
+    }
     const handle=()=>route();
     window.addEventListener('hashchange',handle);
     return ()=>{window.removeEventListener('hashchange',handle);connectController?.abort();queryController?.abort();detailController?.abort()};
@@ -275,7 +277,7 @@
       {/if}</div>
       {#if connectionError}<div class="tm-panel" role="alert"><p class="tm-msg error">{connectionError}</p></div>{/if}
       {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{data?.action==='overview' ? '刷新失败，当前显示上次获取的数据。' : ''}{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
-      {#if !ready}<div class="tm-msg" role="status">读取浏览器配置中…</div>
+      {#if !ready}<div class="tm-msg" role="status">{connecting?'正在连接已保存的实例…':'读取浏览器配置中…'}</div>
       {:else if !connection || car===null || view==='settings'}
         <Settings {profiles} {showFullVin} {setShowFullVin} {hideShortDrives} {setHideShortDrives} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
       {:else if view==='stats'}
