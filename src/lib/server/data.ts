@@ -14,6 +14,7 @@ const maxTime = 253402300799999;
 
 type UpdateRow = RowMap['updates'][number] & {version: string};
 export type QueryMap = Omit<DataMap, 'charges'> & {
+  statsFootprintAccess: {ok:true};
   batteryDelta: Pick<RowMap, 'battery' | 'latest'>;
   chargeDelta: Pick<RowMap, 'chargeDelta'>;
   updateDelta: {updates: UpdateRow[]};
@@ -64,6 +65,10 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
       FROM cars ORDER BY display_priority ASC, id` });
   }
   const car = integer(raw.car, 'car', 1, 2147483647);
+  if (action === 'statsFootprintAccess') {
+    await runQueries({positionsAccess:'SELECT latitude, longitude, date FROM positions LIMIT 0'}, source);
+    return {ok:true};
+  }
   if (action === 'overview') {
     const to = Date.now();
     const from = to - DAY;

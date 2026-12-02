@@ -28,8 +28,8 @@
   const years=statsResource(()=> 'all',version,(_,signal)=>request('statsMonths',connection,{car,timezone},signal));
   const monthly=statsResource(()=>month,()=>revision+daysAttempt,(month,signal)=>
     request('statsMonthDays',connection,{car,timezone,...monthRange(month)},signal), true);
-  const footprint=statsResource(()=>footprintMonth,()=>revision+footprintAttempt,(month,signal)=>
-    request('statsMonthFootprint',connection,{car,...monthRange(month)},signal), true);
+  const footprint=statsResource(()=>footprintMonth,()=>revision+footprintAttempt,(month,signal,refresh)=>
+    request('statsMonthFootprint',connection,{car,timezone,refresh,...monthRange(month)},signal), true);
   const daily=statsResource(()=>day,version,(day,signal)=>
     request('statsDay',connection,{car,timezone,...dayRange(day,day)},signal));
   const record=statsResource(()=>recordKey,version,(key,signal)=>{

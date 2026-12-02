@@ -16,7 +16,8 @@ export type ShareParams =
 type ResponseMap = {
   [A in DataAction]: Cached<DataMap[A]> & {action: A}
 } & { share: {action: 'share'; path: string}; revoke: {action: 'revoke'; ok: true} };
-type RequestParams<A> = A extends 'share' ? ShareParams : A extends 'revoke' ? {token: string} : DataParams;
+type RequestParams<A> = A extends 'share' ? ShareParams : A extends 'revoke' ? {token: string} :
+  A extends 'statsMonth' | 'statsMonthFootprint' ? DataParams & {refresh?:boolean} : DataParams;
 export type ViewAction = typeof nav[number][0];
 export type PageResult = ResponseMap[ViewAction];
 export type DashboardResult = ResponseMap[Exclude<ViewAction,'drives' | 'charges'>];

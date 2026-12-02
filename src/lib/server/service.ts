@@ -176,6 +176,47 @@ async function refreshCharges(car: number, ctx: ServiceContext, connection: Graf
   });
 }
 
+function completedMonth({from,to,timezone}: DataParams) {
+  if (from == null || to == null || to > Date.now()) return null;
+  const calendar = new Intl.DateTimeFormat('en-CA', {timeZone:timezone ?? 'UTC',year:'numeric',month:'2-digit'});
+  const monthAt = (time: number) => {
+    const parts = calendar.formatToParts(time);
+    return [Number(parts.find(part => part.type === 'year')?.value),
+      Number(parts.find(part => part.type === 'month')?.value)] as const;
+  };
+  const [year,month] = monthAt(from);
+  const [nextYear,nextMonth] = monthAt(to);
+  if (nextYear * 12 + nextMonth !== year * 12 + month + 1 ||
+      calendar.format(from - 1) === calendar.format(from) ||
+      calendar.format(to - 1) === calendar.format(to)) return null;
+  return {year:String(year).padStart(4,'0'),month:String(month).padStart(2,'0'),from,to};
+}
+
+type FootprintCache = HistoryCache<DataMap['statsMonthFootprint']> & {version:1;from:number;to:number};
+async function monthFootprint(
+  period: NonNullable<ReturnType<typeof completedMonth>>, params: DataParams, refresh: boolean,
+  ctx: ServiceContext, connection: GrafanaSource
+) {
+  const {year,month,from,to} = period;
+  const path = cacheDirectory(connection, params.car) + '/footprints/' + year + '/' + month + '.json';
+  const credential = await digest([connection.url,params.car,connection.key]);
+  if (!refresh) {
+    const cached = await ctx.store.get<FootprintCache>(path).catch(() => null);
+    if (cached?.version === 1 && cached.credential === credential && cached.from === from && cached.to === to &&
+        Array.isArray(cached.value?.cells) && Array.isArray(cached.value?.markers)) {
+      // A Grafana token may have been revoked since this month's data was saved.
+      await ctx.query('statsFootprintAccess',{car:params.car},connection);
+      return cached.value;
+    }
+  }
+  return coalesced(path + '/' + credential + '/' + from + '/' + to, async () => {
+    const value = await ctx.query('statsMonthFootprint',params,connection);
+    // The footprint stays usable if cache storage is temporarily unavailable.
+    await ctx.store.put<FootprintCache>(path,{version:1,credential,from,to,value,savedAt:Date.now()}).catch(() => {});
+    return value;
+  });
+}
+
 export function handleAction(action: 'share', body: Body, ctx: ServiceContext): Promise<{path:string}>;
 export function handleAction(action: 'revoke', body: Body, ctx: ServiceContext): Promise<{ok:true}>;
 export function handleAction<A extends PublicAction>(action: A, body: Body, ctx: ServiceContext): Promise<Cached<DataMap[A]>>;
@@ -203,6 +244,15 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   if (action === 'charges') return refreshCharges(params.car!, ctx, connection);
   if (action === 'battery') return refreshBattery(params.car!, ctx, connection);
   if (action === 'updates' && params.from == null && params.to == null) return refreshUpdates(params.car!, ctx, connection);
+  if (action === 'statsMonth' || action === 'statsMonthFootprint') {
+    const period = completedMonth(params);
+    if (period) {
+      const footprint = monthFootprint(period,params,body.refresh === true,ctx,connection);
+      if (action === 'statsMonthFootprint') return footprint;
+      const [days,map] = await Promise.all([ctx.query('statsMonthDays',params,connection),footprint]);
+      return {...days,...map};
+    }
+  }
   if (action !== 'share') return ctx.query(action, params, connection);
 
   const {kind} = body;

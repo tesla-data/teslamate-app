@@ -2,6 +2,7 @@ import {test, expect} from 'bun:test';
 import {handleAction, readShare, type ServiceContext} from '../src/lib/server/service.ts';
 import type {QueryAction, QueryMap} from '../src/lib/server/data.ts';
 import {digest} from '../src/lib/server/digest.ts';
+import {DataError} from '../src/lib/server/errors.ts';
 import type {Store} from '../src/lib/server/storage-types.ts';
 
 function fixture() {
@@ -37,6 +38,56 @@ test('statistics routes forward validated calendar parameters to the selected ve
     expect(calls.at(-1)).toEqual({action,params:{car:1,from:1,to:100,timezone:'Asia/Shanghai'}});
     await expect(handleAction(action, {...base,timezone:'invalid/timezone'}, ctx)).rejects.toMatchObject({status:400});
   }
+});
+test('an ended local month persists its footprint by vehicle and month and can be refreshed', async () => {
+  const ctx = fixture();
+  const input = {...base, timezone:'Asia/Shanghai',
+    from:Date.parse('2025-11-01T00:00:00+08:00'),to:Date.parse('2025-12-01T00:00:00+08:00')};
+  let time = input.from;
+  let allowed = true;
+  const context = {...ctx, query:(async action => {
+    ctx.calls.push(action);
+    if (action === 'statsFootprintAccess') {
+      if (!allowed) throw new DataError(403,'revoked');
+      return {ok:true};
+    }
+    return action === 'statsMonthDays' ? {days:[]} : {cells:[{cell:'8828308281fffff',time:time++}],markers:[]};
+  }) as ServiceContext['query']};
+
+  const first = await handleAction('statsMonthFootprint',input,context);
+  const second = await handleAction('statsMonthFootprint',input,context);
+  expect(second).toEqual(first);
+  expect(ctx.calls).toEqual(['statsMonthFootprint','statsFootprintAccess']);
+  allowed = false;
+  await expect(handleAction('statsMonthFootprint',input,context)).rejects.toMatchObject({status:403});
+  allowed = true;
+  const [key] = ctx.files.keys();
+  expect(key).toMatch(/^cache\/[a-f0-9]{32}\/footprints\/2025\/11\.json$/);
+  expect(ctx.files.get(key)).not.toContain(input.key);
+
+  const refreshed = await handleAction('statsMonthFootprint',{...input,refresh:true},context);
+  expect(refreshed.cells[0].time).toBe(first.cells[0].time+1);
+  expect(await handleAction('statsMonth',{...input},context)).toEqual({days:[],...refreshed});
+  expect(await handleAction('statsMonthFootprint',{...input,key:'new-key'},context)).not.toEqual(refreshed);
+  expect(await handleAction('statsMonthFootprint',{...input,car:2},context)).not.toEqual(refreshed);
+  const utc = {...input, key:'new-key', timezone:'UTC', from:Date.UTC(2025,10,1),to:Date.UTC(2025,11,1)};
+  await handleAction('statsMonthFootprint',utc,context);
+  expect(ctx.calls.at(-1)).toBe('statsMonthFootprint');
+  expect(ctx.files.size).toBe(2);
+});
+
+test('unfinished months and partial intervals bypass the persistent footprint cache', async () => {
+  const ctx = fixture();
+  const context = {...ctx, query:(async action => {
+    ctx.calls.push(action);
+    return {cells:[],markers:[]};
+  }) as ServiceContext['query']};
+  const now = new Date();
+  const current = {from:Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1),to:Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)};
+  await handleAction('statsMonthFootprint',{...base,...current,timezone:'UTC'},context);
+  await handleAction('statsMonthFootprint',{...base,from:Date.UTC(2025,0,2),to:Date.UTC(2025,1,1)},context);
+  expect(ctx.calls).toEqual(['statsMonthFootprint','statsMonthFootprint']);
+  expect(ctx.files.size).toBe(0);
 });
 test('exactly 48h includes detail; longer shares persist only public map points', async () => {
   const ctx = fixture();

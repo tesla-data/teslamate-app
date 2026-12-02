@@ -6,7 +6,7 @@ import {messageOf} from './format.ts';
 export function statsResource<T>(
   key:()=>string|null,
   revision:()=>number,
-  fetchData:(key:string,signal:AbortSignal)=>Promise<T>,
+  fetchData:(key:string,signal:AbortSignal,refresh:boolean)=>Promise<T>,
   cacheMonths=false
 ) {
   let data=$state.raw<T|null>(null);
@@ -17,7 +17,8 @@ export function statsResource<T>(
   $effect(()=>{
     const period=key();
     const currentRevision=revision();
-    if(lastRevision!==currentRevision) cached.clear();
+    const refresh=lastRevision!==undefined && lastRevision!==currentRevision;
+    if(refresh) cached.clear();
     lastRevision=currentRevision;
     const saved=period ? cached.get(period) : undefined;
     const value=saved && saved.expires>Date.now() ? saved.value : null;
@@ -26,7 +27,7 @@ export function statsResource<T>(
     pending=period!==null && value===null;
     if(period===null || value!==null) return;
     const abort=new AbortController();
-    untrack(()=>fetchData(period,abort.signal))
+    untrack(()=>fetchData(period,abort.signal,refresh))
       .then(result=>{
         if(abort.signal.aborted) return;
         if(cacheMonths) {
