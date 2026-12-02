@@ -65,8 +65,13 @@ test('an ended local month persists its footprint by vehicle and month and can b
   expect(key).toMatch(/^cache\/[a-f0-9]{32}\/footprints\/2025\/11\.json$/);
   expect(ctx.files.get(key)).not.toContain(input.key);
 
+  const saved = JSON.parse(ctx.files.get(key)!);
+  ctx.files.set(key,JSON.stringify({...saved,version:1}));
+  const rebuilt = await handleAction('statsMonthFootprint',input,context);
+  expect(rebuilt.cells[0].time).toBe(first.cells[0].time+1);
+
   const refreshed = await handleAction('statsMonthFootprint',{...input,refresh:true},context);
-  expect(refreshed.cells[0].time).toBe(first.cells[0].time+1);
+  expect(refreshed.cells[0].time).toBe(rebuilt.cells[0].time+1);
   expect(await handleAction('statsMonth',{...input},context)).toEqual({days:[],...refreshed});
   expect(await handleAction('statsMonthFootprint',{...input,key:'new-key'},context)).not.toEqual(refreshed);
   expect(await handleAction('statsMonthFootprint',{...input,car:2},context)).not.toEqual(refreshed);

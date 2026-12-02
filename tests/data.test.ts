@@ -68,6 +68,7 @@ test('month lists avoid the positions query and footprints aggregate 20-second b
   assert.match(sql, /floor\(extract\(epoch FROM date\) \/ 20\)/i);
   assert.match(sql, /avg\(latitude\)/i);
   assert.match(sql, /avg\(longitude\)/i);
+  assert.match(sql, /AND ideal_battery_range_km IS NOT NULL/i);
   assert.match(sql, /max\(date\)/i);
   assert.match(sql, /json_agg\(json_build_array/i);
   assert.doesNotMatch(sql, /drive_id IS NOT NULL|LIMIT/i);
@@ -84,7 +85,7 @@ test('day detail retains every valid drive observation and records overlapping m
   assert.deepEqual(day.positions, [{time:1000,lat:0,lon:0,driveId:9},{time:1100,lat:0,lon:0,driveId:9}]);
   assert.deepEqual(day.markers,[marker]);
   assert.equal(day.drives[0].start,900);
-  assert.doesNotMatch(requests.find(q=>q.refId==='observations')!.rawSql, /avg\(/i);
+  assert.doesNotMatch(requests.find(q=>q.refId==='observations')!.rawSql, /avg\(|ideal_battery_range_km IS NOT NULL/i);
   for (const {rawSql} of requests.filter(q => q.refId === 'drives' || q.refId === 'charges')) {
     assert.match(rawSql, /end_date >=/);
     assert.match(rawSql, /start_date </);

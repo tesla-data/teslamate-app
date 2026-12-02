@@ -81,7 +81,8 @@ function footprintRows(car: number, {from,to}: Range) {
       ${micros('max(date)')} AS micros, avg(latitude) AS lat,
       avg(longitude) + CASE WHEN max(longitude) - min(longitude) > 180
         THEN 360.0 * count(*) FILTER (WHERE longitude < 0) / count(*) ELSE 0 END AS lon
-    FROM positions WHERE car_id = ${car} AND ${between('date',from,to)} AND ${validCoordinates}
+    FROM positions WHERE car_id = ${car} AND ${between('date',from,to)}
+      AND ideal_battery_range_km IS NOT NULL AND ${validCoordinates}
     GROUP BY 1
   ) SELECT coalesce(json_agg(json_build_array(micros, lat::double precision,
     (CASE WHEN lon > 180 THEN lon - 360 ELSE lon END)::double precision) ORDER BY bucket), '[]'::json)::text AS records

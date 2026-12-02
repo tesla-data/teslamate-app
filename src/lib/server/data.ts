@@ -66,7 +66,7 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
   }
   const car = integer(raw.car, 'car', 1, 2147483647);
   if (action === 'statsFootprintAccess') {
-    await runQueries({positionsAccess:'SELECT latitude, longitude, date FROM positions LIMIT 0'}, source);
+    await runQueries({positionsAccess:'SELECT latitude, longitude, date, ideal_battery_range_km FROM positions LIMIT 0'}, source);
     return {ok:true};
   }
   if (action === 'overview') {

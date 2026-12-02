@@ -192,7 +192,8 @@ function completedMonth({from,to,timezone}: DataParams) {
   return {year:String(year).padStart(4,'0'),month:String(month).padStart(2,'0'),from,to};
 }
 
-type FootprintCache = HistoryCache<DataMap['statsMonthFootprint']> & {version:1;from:number;to:number};
+const FOOTPRINT_CACHE_VERSION = 2;
+type FootprintCache = HistoryCache<DataMap['statsMonthFootprint']> & {version:number;from:number;to:number};
 async function monthFootprint(
   period: NonNullable<ReturnType<typeof completedMonth>>, params: DataParams, refresh: boolean,
   ctx: ServiceContext, connection: GrafanaSource
@@ -202,7 +203,7 @@ async function monthFootprint(
   const credential = await digest([connection.url,params.car,connection.key]);
   if (!refresh) {
     const cached = await ctx.store.get<FootprintCache>(path).catch(() => null);
-    if (cached?.version === 1 && cached.credential === credential && cached.from === from && cached.to === to &&
+    if (cached?.version === FOOTPRINT_CACHE_VERSION && cached.credential === credential && cached.from === from && cached.to === to &&
         Array.isArray(cached.value?.cells) && Array.isArray(cached.value?.markers)) {
       // A Grafana token may have been revoked since this month's data was saved.
       await ctx.query('statsFootprintAccess',{car:params.car},connection);
@@ -212,7 +213,7 @@ async function monthFootprint(
   return coalesced(path + '/' + credential + '/' + from + '/' + to, async () => {
     const value = await ctx.query('statsMonthFootprint',params,connection);
     // The footprint stays usable if cache storage is temporarily unavailable.
-    await ctx.store.put<FootprintCache>(path,{version:1,credential,from,to,value,savedAt:Date.now()}).catch(() => {});
+    await ctx.store.put<FootprintCache>(path,{version:FOOTPRINT_CACHE_VERSION,credential,from,to,value,savedAt:Date.now()}).catch(() => {});
     return value;
   });
 }
