@@ -9,7 +9,7 @@
   import {CHARGE_BATCH_SIZE,chargeHistory,chargeRanges,type ChargeRange} from '$lib/ui/charge-history.ts';
   import {clearOverviews,loadOverview,saveOverview} from '$lib/ui/overview-cache.ts';
   import {nav,request,updatedAt,readProfile,messageOf,type Profile,type ViewAction,type PageResult,type DetailResult} from '$lib/ui/format.ts';
-  import type { Vehicle, DataParams } from '$lib/types.ts';
+  import type { Vehicle, DataParams, Charge, CacheMeta } from '$lib/types.ts';
   import '$lib/ui/ui.css';
 
   const profileKey='tm-connections-v1', currentKey='tm-active-connection';
@@ -18,6 +18,9 @@
   let profiles: Profile[] = [], connection: Profile | null = null;
   let vehicles: Vehicle[] = [], car: number | null = null;
   let view: ViewAction | 'settings' = 'overview', id: number | null = null;
+  let recordKind: 'drive' | 'charge' = 'drive';
+  let recentCharges: Charge[] = [];
+  let recentChargeCache: CacheMeta | undefined;
   let data: PageResult | null = null, detail: DetailResult | null = null;
   let ready=false, connecting=false, loading=false, detailBusy=false;
   let loadingMore=false, loadMoreError='';
@@ -60,16 +63,18 @@
       if (url && key) {profiles=[{id:profileId(),url,key}];save()}
     }
   }
-  function parseRoute(): {tab: ViewAction | 'settings'; record: number | null} {
+  function parseRoute(): {tab: ViewAction | 'settings'; record: number | null; kind:'drive' | 'charge'} {
     const [tab,search=''] = window.location.hash.slice(1).split('?');
     const next = tab==='settings' ? tab : nav.find(n=>n[0]===tab)?.[0] ?? 'overview';
-    const value = new URLSearchParams(search).get('id');
-    return {tab:next,record:['drives','charges'].includes(next) && /^[1-9]\d*$/.test(value || '') ? Number(value) : null};
+    const params = new URLSearchParams(search);
+    const value = params.get('id');
+    const kind = next==='charges' || (next==='drives' && params.get('kind')==='charge') ? 'charge' : 'drive';
+    return {tab:next,kind,record:['drives','charges'].includes(next) && /^[1-9]\d*$/.test(value || '') ? Number(value) : null};
   }
   function route(force=false) {
-    const {tab,record}=parseRoute(), tabChanged=view!==tab, recordChanged=record!==id;
+    const {tab,record,kind}=parseRoute(), tabChanged=view!==tab, recordChanged=record!==id || kind!==recordKind;
     mobileNavOpen=false;
-    view=tab; id=record;
+    view=tab; id=record; recordKind=kind;
     if(tabChanged || force) {
       chargeRange='all'; refresh();
     } else if(recordChanged) loadDetail();
@@ -84,8 +89,9 @@
   function dismissMobileNav(event: MouseEvent) {
     if (mobileNavOpen && event.target instanceof Node && !mobileNav.contains(event.target)) mobileNavOpen=false;
   }
-  function selectRecord(value: number | null) {
-    window.location.hash=view+(value?'?id='+value:'');
+  function selectRecord(value: number | null, kind: 'drive' | 'charge' = recordKind) {
+    const suffix = view==='drives' && kind==='charge' ? '&kind=charge' : '';
+    window.location.hash=view+(value?'?id='+value+suffix:'');
   }
   function resetRecord() {
     id=null;
@@ -159,14 +165,14 @@
     const abort=detailController=new AbortController();
     detailBusy=true;
     try {
-      const result=await request(view==='drives'?'drive':'charge',connection,{car,id},abort.signal);
+      const result=await request(recordKind,connection,{car,id},abort.signal);
       if(!abort.signal.aborted) detail=result;
     } catch(err) {if(!abort.signal.aborted) detailError=messageOf(err)}
     finally {if(detailController===abort) detailBusy=false}
   }
   async function refresh() {
     queryController?.abort();data=null;error='';loading=false;loadingMore=false;loadMoreError='';loadDetail();
-    chargeLimit=CHARGE_BATCH_SIZE;
+    chargeLimit=CHARGE_BATCH_SIZE; recentCharges=[]; recentChargeCache=undefined;
     if (!connection || view==='settings' || !car) return;
     if (view==='stats') {statsRevision++; return}
     const profile = connection;
@@ -177,8 +183,13 @@
     try {
       const params: DataParams={car};
       if (view==='drives') params.timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const result=await request(view,profile,params,abort.signal);
+      const [result, chargeResult]=await Promise.all([
+        request(view,profile,params,abort.signal),
+        view==='drives' ? request('charges',profile,{car},abort.signal) : undefined
+      ]);
       if (abort.signal.aborted) return;
+      recentCharges=chargeResult?.charges ?? [];
+      recentChargeCache=chargeResult?._cache;
       data=result;
       if (result.action==='overview') saveOverview(profile.id,vehicleId,result);
     } catch(err) {if(!abort.signal.aborted) error=messageOf(err)}
@@ -282,9 +293,10 @@
           {#if loading && !data}<section class="tm-panel" role="status">正在读取车辆数据…</section>
           {:else if data}
             {#if data._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(data._cache.savedAt)} 保存的{data.action === 'charges' ? '充电记录' : '记录'}。</p>{/if}
+            {#if recentChargeCache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(recentChargeCache.savedAt)} 保存的充电记录。</p>{/if}
             {#if records}
               {#key records.action==='charges' ? chargeRange : records.action}
-                <Records data={records} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
+                <Records data={records} {recentCharges} {recordKind} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
               {/key}
             {:else if data.action!=='drives' && data.action!=='charges'}
               <Dashboard {data} {vehicle} {showFullVin}

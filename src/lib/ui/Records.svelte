@@ -3,58 +3,77 @@
   import TripView from './TripView.svelte';
   import ChargeDetail from './ChargeDetail.svelte';
   import Icon from './Icon.svelte';
-  import type {DriveHistoryRow} from '$lib/types.ts';
-  import {celsius,driveWhPerKm,fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
+  import ActivityTimeline from './ActivityTimeline.svelte';
+  import {recentTimeline,type Activity,type ActivitySelection} from './activity-timeline.ts';
+  import type {Charge, DriveHistoryRow} from '$lib/types.ts';
+  import {celsius,localDate,fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
+  export let recentCharges: Charge[];
+  export let recordKind: ActivitySelection['kind'];
   export let data: ListResult;
   export let detail: DetailResult | null;
   export let detailError: string;
   export let detailBusy: boolean;
   export let id: number | null;
   export let pageHeading: HTMLDivElement;
-  export let selectRecord: (id: number | null) => void;
+  export let selectRecord: (id: number | null, kind?: ActivitySelection['kind']) => void;
   export let loadingMore: boolean;
   export let loadMoreError: string;
   export let loadMoreRecords: () => void;
   export let retryDetail: () => void;
-  let previousRecord: number | null = null;
+  let previousRecord = '';
   let detailPane: HTMLDivElement;
   let backButton: HTMLButtonElement;
   let listPosition: {row: HTMLButtonElement; top: number} | undefined;
   $: driving = data.action === 'drives';
-  $: days = data.action === 'drives' ? groupByDay(data.drives) : [];
-  $: syncRecordScroll(id);
+  const batchSize = 20;
+  let activityLimit = batchSize;
+  $: activities = data.action === 'drives' ? recentTimeline(data.drives,recentCharges,!!data.next) : [];
+  $: days = data.action === 'drives' ? groupByDay(activities.slice(0,activityLimit),data.drives) : [];
+  $: moreActivities = activities.length > activityLimit;
+  $: syncRecordScroll(id,recordKind);
   const modeKeys = ['ac','dc','unknown'] as const;
-  const driveTime = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
 
-  function groupByDay(drives: DriveHistoryRow[]) {
-    const days = new Map<string, DriveHistoryRow[]>();
-    for (const drive of drives) {
-      const rows = days.get(drive.day);
-      if (rows) rows.push(drive);
-      else days.set(drive.day, [drive]);
+  function groupByDay(events: Activity[], drives: DriveHistoryRow[]) {
+    const summaries = new Map(drives.map(drive => [drive.day,drive]));
+    const days = new Map<string,Activity[]>();
+    for (const event of events) {
+      const day = localDate(event.start);
+      const rows = days.get(day);
+      if (rows) rows.push(event);
+      else days.set(day,[event]);
     }
-    return [...days];
+    return Array.from(days, ([day,rows]) => ({day,rows,summary:summaries.get(day)}));
+  }
+
+  function loadNext() {
+    if (data.action==='drives') {
+      if (loadingMore) return;
+      activityLimit+=batchSize;
+      if (moreActivities) return;
+    }
+    loadMoreRecords();
   }
 
   function watchListEnd(node: HTMLDivElement) {
     const observer = new IntersectionObserver(entries => {
-      if (node.isConnected && entries.some(entry => entry.isIntersecting)) loadMoreRecords();
+      if (node.isConnected && entries.some(entry => entry.isIntersecting)) loadNext();
     });
     observer.observe(node);
     return {destroy: () => observer.disconnect()};
   }
 
-  function openRecord(record: number, row: HTMLButtonElement) {
+  function openRecord(record: number, row: HTMLButtonElement, kind: ActivitySelection['kind'] = recordKind) {
     listPosition = {row, top:row.getBoundingClientRect().top};
-    selectRecord(record);
+    selectRecord(record, kind);
   }
 
-  async function syncRecordScroll(record: number | null) {
-    if (record === previousRecord || typeof window === 'undefined') return;
-    previousRecord = record;
+  async function syncRecordScroll(record: number | null, kind: string) {
+    const key = record === null ? '' : kind + record;
+    if (key === previousRecord || typeof window === 'undefined') return;
+    previousRecord = key;
     const position = listPosition;
     await tick();
-    if (record !== id || !detailPane?.isConnected) return;
+    if (key !== previousRecord || !detailPane?.isConnected) return;
 
     if (!window.matchMedia('(max-width: 760px)').matches) {
       if (record !== null) detailPane.scrollTop = 0;
@@ -84,22 +103,20 @@
 {/if}
 <div class="tm-split" class:open={!!id} class:driving>
   <section class="tm-panel tm-records">
-    <h2>{driving?'行程列表':'充电明细'}</h2>
+    <h2>{driving?'活动时间线':'充电明细'}</h2>
     {#if data.action === 'drives'}
-      {#each days as [day, rows] (day)}
+      {#each days as {day,rows,summary} (day)}
         <h3 class="drive-day">
           <time datetime={day}>{day.replaceAll('-', '/')}</time>
-          <span>{fmt(rows[0].dayDistance)} km</span>
-          <span>{fmt(rows[0].dayWhPerKm)} Wh/km</span>
-          <span>日均气温 {celsius(rows[0].dayAverageOutsideTemperature)}</span>
+          {#if summary}
+            <span>{fmt(summary.dayDistance)} km</span>
+            <span>{fmt(summary.dayWhPerKm)} Wh/km</span>
+            <span>{celsius(summary.dayAverageOutsideTemperature)}</span>
+          {/if}
         </h3>
-        {#each rows as row (row.id)}
-          <button class="tm-record" class:selected={id===row.id} on:click={event=>openRecord(row.id,event.currentTarget)}>
-            <span><strong>{row.from || '起点'} → {row.to || '终点'}</strong>
-            <small>{driveTime.format(row.start)} · {fmt(row.distance)} km · {minutes(row.duration)} · {fmt(driveWhPerKm(row))} Wh/km</small></span><Icon name="arrow" size={15}/>
-          </button>
-        {/each}
-      {:else}<div class="tm-empty">暂无行程记录</div>{/each}
+        <ActivityTimeline events={rows} {day} focus={id===null ? null : {kind:recordKind,id}}
+          onDetail={(record,row) => openRecord(record.id,row,record.kind)}/>
+      {:else}<div class="tm-empty">暂无行驶或充电记录</div>{/each}
     {:else}
       {#each data.charges as row (row.id)}
         <button class="tm-record" class:selected={id===row.id} on:click={event=>openRecord(row.id,event.currentTarget)}>
@@ -113,8 +130,8 @@
       <button class="tm-btn" on:click={loadMoreRecords}>重试</button>
     {:else if loadingMore}
       <p class="tm-msg" role="status">正在加载更多行程…</p>
-    {:else if data.action === 'drives' ? data.next : data.hasMore}
-      {#key data.action === 'drives' ? data.page : data.charges.length}
+    {:else if data.action === 'drives' ? (data.next || moreActivities) : data.hasMore}
+      {#key data.action === 'drives' ? data.page + '/' + activityLimit : data.charges.length}
         <div class="list-end" use:watchListEnd aria-hidden="true"></div>
       {/key}
     {/if}
@@ -128,7 +145,7 @@
       <TripView data={detail}/>
     {:else if detail?.action === 'charge'}
       <ChargeDetail {detail}/>
-    {:else}<section class="tm-panel"><h2>{driving?'行程详情':'充电详情'}</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
+    {:else}<section class="tm-panel"><h2>{driving?'记录详情':'充电详情'}</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
   </div>
 </div>
 </div>
