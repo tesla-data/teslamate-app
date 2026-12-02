@@ -9,11 +9,6 @@ export const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZON
 export const between = (field: string, from: number, to: number) =>
   `${field} >= ${dateAt(from)} AND ${field} < ${dateAt(to)}`;
 
-export function outsideTemperatureSamples(car: number, condition: string) {
-  return `SELECT date, outside_temp FROM positions WHERE car_id = ${car} AND ${condition}
-    AND ideal_battery_range_km IS NOT NULL AND outside_temp IS NOT NULL`;
-}
-
 export function driveRows(car: number, condition: string, paging = '', extraColumns = '', extraJoins = '') {
   // Limit the driving rows before looking up labels, leave positions out of the list query.
   return `SELECT d.id, ${millis('d.start_date')} AS start, ${millis('d.end_date')} AS "end",
@@ -49,30 +44,33 @@ export function driveHistoryRows(car: number, condition: string, paging: string,
   ), dated AS (
     SELECT recent.*, ((start_date AT TIME ZONE 'UTC') AT TIME ZONE '${zone}')::date AS local_day FROM recent
   ), days AS (
-    SELECT day.local_day, totals.distance, totals.wh_per_km, temperature.average
+    SELECT day.local_day, totals.distance, totals.wh_per_km, totals.average_temperature
     FROM (SELECT DISTINCT local_day FROM dated) day
     CROSS JOIN LATERAL (
       SELECT (day.local_day::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC' AS utc_start,
         ((day.local_day + 1)::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC' AS utc_end
     ) bounds
     CROSS JOIN LATERAL (
-      SELECT sum(d.distance) AS distance,
-        1000 * sum(sample.energy) / nullif(sum(d.distance) FILTER (WHERE sample.energy IS NOT NULL), 0) AS wh_per_km
-      FROM drives d JOIN cars c ON c.id = d.car_id
-      CROSS JOIN LATERAL (
-        SELECT CASE WHEN d.distance > 0 AND c.efficiency > 0
-          AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
-          THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy
-      ) sample
-      WHERE d.car_id = ${car} AND d.end_date IS NOT NULL
-        AND d.start_date >= bounds.utc_start AND d.start_date < bounds.utc_end
+      SELECT sum(distance) AS distance,
+        1000 * sum(energy) / nullif(sum(distance) FILTER (WHERE energy IS NOT NULL), 0) AS wh_per_km,
+        avg(outside_temp_avg) AS average_temperature
+      FROM (
+        SELECT d.distance, d.outside_temp_avg,
+          CASE WHEN d.distance > 0 AND c.efficiency > 0
+            AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
+            THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy
+        FROM drives d JOIN cars c ON c.id = d.car_id
+        WHERE d.car_id = ${car} AND d.end_date IS NOT NULL
+          AND d.start_date >= bounds.utc_start AND d.start_date < bounds.utc_end
+        UNION ALL
+        SELECT NULL, outside_temp_avg, NULL
+        FROM charging_processes
+        WHERE car_id = ${car} AND end_date IS NOT NULL
+          AND start_date >= bounds.utc_start AND start_date < bounds.utc_end
+      ) sessions
     ) totals
-    CROSS JOIN LATERAL (
-      SELECT avg(outside_temp) AS average
-      FROM (${outsideTemperatureSamples(car, 'date >= bounds.utc_start AND date < bounds.utc_end')}) samples
-    ) temperature
   ) SELECT dated.*, to_char(dated.local_day, 'YYYY-MM-DD') AS day,
-    days.distance AS "dayDistance", days.wh_per_km AS "dayWhPerKm", days.average AS "dayAverageOutsideTemperature"
+    days.distance AS "dayDistance", days.wh_per_km AS "dayWhPerKm", days.average_temperature AS "dayAverageOutsideTemperature"
   FROM dated JOIN days USING (local_day) ORDER BY dated.start_date DESC, dated.id DESC`;
 }
 

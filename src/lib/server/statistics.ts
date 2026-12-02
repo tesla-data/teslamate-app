@@ -1,7 +1,7 @@
 import { latLngToCell } from 'h3-js';
 import type { GrafanaSource, Point } from '../types.ts';
 import { connectGrafana, DataError, type GrafanaRow } from './grafana.ts';
-import { between, chargeRows, dateAt, driveRows, micros, outsideTemperatureSamples } from './queries.ts';
+import { between, chargeRows, dateAt, driveRows, micros } from './queries.ts';
 import { projections, type RowMap } from './rows.ts';
 
 type Range = {from:number; to:number};
@@ -16,15 +16,15 @@ function overlap({from, to}: Range) {
 function periodRows(car: number, zone: string, range: Range, grain: 'day' | 'month') {
   const bucket = (date: string) => `date_trunc('${grain}', (${date} AT TIME ZONE 'UTC') AT TIME ZONE '${zone}')`;
   // A session belongs to its start period. Later periods it touches remain navigable
-  // without duplicating distance, duration or energy in the calendar summaries.
+  // without counting the session again in the calendar summaries.
   return `WITH sessions AS (
     SELECT d.start_date, d.end_date, 'drive' AS kind, d.distance, d.duration_min AS duration, NULL::numeric AS added,
-      CASE WHEN d.distance > 0 AND c.efficiency > 0
+      d.outside_temp_avg, CASE WHEN d.distance > 0 AND c.efficiency > 0
         AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
         THEN greatest(d.start_ideal_range_km - d.end_ideal_range_km, 0) * c.efficiency END AS energy
     FROM drives d JOIN cars c ON c.id = d.car_id WHERE d.car_id = ${car} AND ${overlap(range)}
     UNION ALL
-    SELECT start_date, end_date, 'charge', NULL, NULL, charge_energy_added, NULL
+    SELECT start_date, end_date, 'charge', NULL, NULL, charge_energy_added, outside_temp_avg, NULL
     FROM charging_processes WHERE car_id = ${car} AND ${overlap(range)}
   ), activity AS (
     SELECT s.*, period, period = ${bucket('s.start_date')} AND ${between('s.start_date', range.from, range.to)} AS starts
@@ -32,10 +32,6 @@ function periodRows(car: number, zone: string, range: Range, grain: 'day' | 'mon
       ${bucket(`greatest(s.start_date, ${dateAt(range.from)})`)},
       ${bucket(`least(s.end_date, ${dateAt(range.to)} - interval '1 microsecond')`)},
       interval '1 ${grain}') AS periods(period)
-  ), temperatures AS (
-    SELECT ${bucket('date')} AS period, avg(outside_temp) AS average
-    FROM (${outsideTemperatureSamples(car, between('date', range.from, range.to))}) samples
-    GROUP BY 1
   ) SELECT to_char(activity.period, '${grain === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
     coalesce(sum(distance) FILTER (WHERE starts), 0) AS distance,
     coalesce(sum(duration) FILTER (WHERE starts), 0) AS duration,
@@ -44,9 +40,8 @@ function periodRows(car: number, zone: string, range: Range, grain: 'day' | 'mon
     CASE WHEN count(*) FILTER (WHERE starts AND kind = 'charge') = 0 THEN 0
          ELSE sum(added) FILTER (WHERE starts) END AS "chargeEnergy",
     1000 * sum(energy) FILTER (WHERE starts) / nullif(sum(distance) FILTER (WHERE starts AND energy IS NOT NULL), 0) AS "whPerKm",
-    temperatures.average AS "averageOutsideTemperature"
-  FROM activity LEFT JOIN temperatures USING (period)
-  GROUP BY activity.period, temperatures.average ORDER BY activity.period DESC`;
+    avg(outside_temp_avg) FILTER (WHERE starts) AS "averageOutsideTemperature"
+  FROM activity GROUP BY activity.period ORDER BY activity.period DESC`;
 }
 
 function markerRows(car: number, range: Range) {

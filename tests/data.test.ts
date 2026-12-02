@@ -51,7 +51,10 @@ test('monthly history decodes charging-only months and uses the requested local 
     averageOutsideTemperature:-2.5}]);
   assert.match(requests[0].rawSql, /charging_processes/);
   assert.match(requests[0].rawSql, /AT TIME ZONE 'Asia\/Shanghai'/);
-  assert.match(requests[0].rawSql, /avg\(outside_temp\)/i);
+  assert.doesNotMatch(requests[0].rawSql, /\bpositions\b/i);
+  assert.match(requests[0].rawSql, /d\.outside_temp_avg/);
+  assert.match(requests[0].rawSql, /charge_energy_added, outside_temp_avg, NULL\s+FROM charging_processes/);
+  assert.match(requests[0].rawSql, /avg\(outside_temp_avg\) FILTER \(WHERE starts\)/i);
 });
 
 test('month day summaries use local temperature buckets and keep zero distinct from missing readings', async () => {
@@ -61,8 +64,8 @@ test('month day summaries use local temperature buckets and keep zero distinct f
   ])}]});
   const {days} = await queryData('statsMonthDays', {car:7, from:0, to:60000, timezone:'Asia/Shanghai'}, source);
   assert.deepEqual(days.map(row => row.averageOutsideTemperature), [0, null]);
-  assert.match(requests[0].rawSql, /date_trunc\('day', \(date AT TIME ZONE 'UTC'\) AT TIME ZONE 'Asia\/Shanghai'\)/i);
-  assert.match(requests[0].rawSql, /avg\(outside_temp\)/i);
+  assert.match(requests[0].rawSql, /date_trunc\('day', \(s\.start_date AT TIME ZONE 'UTC'\) AT TIME ZONE 'Asia\/Shanghai'\)/i);
+  assert.doesNotMatch(requests[0].rawSql, /\bpositions\b/i);
 });
 
 test('month lists avoid the positions query and footprints aggregate 20-second buckets in one Grafana response', async () => {
@@ -192,7 +195,9 @@ test('driving history returns twenty records, a precise cursor and full-day tota
     Array.from({length: 20}, () => ['2023-11-15', 58.2, 142.5]));
   assert.match(requests[0].rawSql, /LIMIT 21/);
   assert.equal(result.drives[0].dayAverageOutsideTemperature, 3.5);
-  assert.match(requests[0].rawSql, /avg\(outside_temp\)/i);
+  assert.doesNotMatch(requests[0].rawSql, /\bpositions\b/i);
+  assert.match(requests[0].rawSql, /avg\(outside_temp_avg\)/i);
+  assert.match(requests[0].rawSql, /outside_temp_avg, NULL\s+FROM charging_processes/);
   assert.match(requests[0].rawSql, /\* c\.efficiency END AS energy/);
   assert.match(requests[0].rawSql, /AT TIME ZONE 'Asia\/Shanghai'/);
   assert.doesNotMatch(requests[0].rawSql, /WHERE car_id = 1 AND end_date IS NOT NULL AND start_date >=/);
