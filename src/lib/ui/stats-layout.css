@@ -1,4 +1,4 @@
-.stats-split {display:grid;grid-template-columns:minmax(225px,.8fr) minmax(0,1.35fr);align-items:start;gap:16px}
+.stats-split {display:grid;grid-template-columns:var(--drive-detail-columns);align-items:start;gap:16px}
 .stats-split > .tm-panel {margin:0}
 .stats-panel-title {display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:12px}
 .stats-panel-title h2 {margin:0}

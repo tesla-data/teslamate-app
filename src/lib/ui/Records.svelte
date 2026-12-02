@@ -82,7 +82,7 @@
     <div class="tm-legend">{#each modeKeys as mode}<span><i class={'tm-dot '+mode}></i>{modes[mode]} · {fmt(totals[mode])} kWh（{fmt(energy ? totals[mode]/energy*100 : 0)}%）</span>{/each}</div>
   </section>
 {/if}
-<div class="tm-split" class:open={!!id}>
+<div class="tm-split" class:open={!!id} class:driving>
   <section class="tm-panel tm-records">
     <h2>{driving?'行程列表':'充电明细'}</h2>
     {#if data.action === 'drives'}
@@ -139,6 +139,7 @@
   .drive-day span {color:var(--muted);font-weight:500;white-space:nowrap}
   .list-end {height:1px}
   @media(min-width:761px) {
+    .tm-split.driving {grid-template-columns:var(--drive-detail-columns)}
     .tm-detail {position:sticky;top:var(--record-detail-top,16px);min-width:0;max-height:calc(100dvh - max(72px,var(--record-detail-top,16px) + 16px));overflow:auto}
   }
 </style>

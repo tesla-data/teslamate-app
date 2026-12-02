@@ -62,6 +62,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {o
 .tm-msg {font-size:14px;color:var(--muted);margin:.6em 0;line-height:1.6}
 .tm-msg.error {color:var(--danger)}
 .tm-split {display:grid;grid-template-columns:minmax(235px, .8fr) minmax(0,1.6fr);gap:16px;align-items:start}
+:root {--drive-detail-columns:minmax(225px,.8fr) minmax(0,1.35fr)}
 .tm-record {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:13px 4px;border:0;border-bottom:1px solid var(--line);background:transparent;text-align:left;color:var(--ink);text-decoration:none}
 .tm-record:last-child {border:0}
 .tm-record:hover,.tm-record.selected {color:var(--accent);background:var(--surface-alt)}
