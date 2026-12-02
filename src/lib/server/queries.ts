@@ -114,7 +114,7 @@ export function positions(car: number, selection: Selection, mapOnly: boolean) {
     // aggregate can scan the selected period without sorting all its position rows.
     const stride = Math.max(1, Math.ceil((to - from) / 10000));
     const scope = `car_id = ${car} AND drive_id IS NOT NULL AND ${between('date', from, to)}
-      AND latitude IS NOT NULL AND longitude IS NOT NULL`;
+      AND ideal_battery_range_km IS NOT NULL AND latitude IS NOT NULL AND longitude IS NOT NULL`;
     return `WITH chosen AS (
       SELECT min(id) AS id FROM positions WHERE ${scope}
         GROUP BY floor((extract(epoch FROM date) * 1000 - ${from}) / ${stride})
@@ -123,7 +123,8 @@ export function positions(car: number, selection: Selection, mapOnly: boolean) {
     ) SELECT ${millis('p.date')} AS time, p.latitude AS lat, p.longitude AS lon, p.drive_id AS "driveId"
       FROM chosen JOIN positions p ON p.id = chosen.id ORDER BY p.date`;
   }
-  const scope = 'id' in selection ? `drive_id = ${selection.id}` : between('date', selection.from, selection.to);
+  const scope = 'id' in selection ? `drive_id = ${selection.id}` :
+    `${between('date', selection.from, selection.to)} AND ideal_battery_range_km IS NOT NULL`;
   return sampled(`SELECT ${millis('date')} AS time, latitude AS lat, longitude AS lon, drive_id AS "driveId",
     speed, power, battery_level AS soc, elevation, outside_temp AS temperature
     FROM positions WHERE car_id = ${car} AND drive_id IS NOT NULL AND ${scope}`, 14000);

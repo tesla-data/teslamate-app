@@ -74,7 +74,7 @@ test('month lists avoid the positions query and footprints aggregate 20-second b
   assert.doesNotMatch(sql, /drive_id IS NOT NULL|LIMIT/i);
 });
 
-test('day detail retains every valid drive observation and records overlapping midnight', async () => {
+test('day detail uses indexed observations and includes records overlapping midnight', async () => {
   const marker = {kind:'end', id:9, time:1100, lat:0, lon:0, label:'车库'};
   const {source, requests} = fixture({
     observations:[{id:1,micros:1000999,lat:0,lon:0,driveId:9,available:2},{id:2,micros:1100000,lat:0,lon:0,driveId:9,available:2}],
@@ -85,7 +85,9 @@ test('day detail retains every valid drive observation and records overlapping m
   assert.deepEqual(day.positions, [{time:1000,lat:0,lon:0,driveId:9},{time:1100,lat:0,lon:0,driveId:9}]);
   assert.deepEqual(day.markers,[marker]);
   assert.equal(day.drives[0].start,900);
-  assert.doesNotMatch(requests.find(q=>q.refId==='observations')!.rawSql, /avg\(|ideal_battery_range_km IS NOT NULL/i);
+  const observationSql = requests.find(q=>q.refId==='observations')!.rawSql;
+  assert.match(observationSql, /AND ideal_battery_range_km IS NOT NULL/i);
+  assert.doesNotMatch(observationSql, /avg\(/i);
   for (const {rawSql} of requests.filter(q => q.refId === 'drives' || q.refId === 'charges')) {
     assert.match(rawSql, /end_date >=/);
     assert.match(rawSql, /start_date </);
@@ -151,10 +153,12 @@ test('exactly two days includes detailed series and one millisecond longer fetch
   const params = { car: 7, from: 0, to: 172800000 };
   const trip = await queryData('trip', params, full.source);
   assert.deepEqual(Object.keys(trip).sort(), ['chargePoints', 'charges', 'drives', 'positions']);
+  assert.match(full.requests.find(q=>q.refId==='positions')!.rawSql, /AND ideal_battery_range_km IS NOT NULL/i);
   const longer = fixture();
   await queryData('trip', {...params, to: params.to + 1}, longer.source);
   assert.deepEqual(longer.requests.map(q => q.refId), ['positions']);
   assert.doesNotMatch(longer.requests[0].rawSql, /speed|power|temperature|charging_processes/i);
+  assert.equal([...longer.requests[0].rawSql.matchAll(/AND ideal_battery_range_km IS NOT NULL/gi)].length,3);
 });
 
 test('driving history returns twenty records, a precise cursor and full-day totals', async () => {
@@ -267,6 +271,7 @@ test('drive and telemetry both select an individual vehicle and drive', async ()
   assert.deepEqual([data.drive.startOdometer, data.drive.endOdometer], [23000.2, 23010.4]);
   assert.match(requests[0].rawSql, /d\.start_km AS "startOdometer", d\.end_km AS "endOdometer"/);
   assert.match(requests[1].rawSql, /car_id = 7.+drive_id = 12/);
+  assert.doesNotMatch(requests[1].rawSql, /ideal_battery_range_km IS NOT NULL/i);
 });
 
 test('battery reports the available sample count and leaves unavailable readings null', async () => {

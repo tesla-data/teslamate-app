@@ -68,7 +68,7 @@ function driveObservations(car: number, {from,to}: Range, cursor?: Cursor) {
     FROM (
       SELECT id, date, latitude AS lat, longitude AS lon, drive_id AS "driveId"
       FROM positions WHERE car_id = ${car} AND ${between('date',from,to)} ${after}
-        AND ${validCoordinates} AND drive_id IS NOT NULL
+        AND ideal_battery_range_km IS NOT NULL AND ${validCoordinates} AND drive_id IS NOT NULL
       ORDER BY date, id LIMIT ${PAGE_SIZE + 1}
     ) observations ORDER BY date, id LIMIT ${PAGE_SIZE}`;
 }
