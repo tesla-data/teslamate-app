@@ -2,12 +2,14 @@
   import {tick} from 'svelte';
   import TripView from './TripView.svelte';
   import ChargeDetail from './ChargeDetail.svelte';
+  import ChargeMap from './ChargeMap.svelte';
   import Icon from './Icon.svelte';
   import ActivityTimeline from './ActivityTimeline.svelte';
   import {recentTimeline,type Activity,type ActivitySelection} from './activity-timeline.ts';
   import type {Charge, DriveHistoryRow} from '$lib/types.ts';
   import {celsius,localDate,fmt,minutes,when,updatedAt,modes,type ListResult,type DetailResult} from './format.ts';
   export let recentCharges: Charge[];
+  export let mapCharges: Charge[];
   export let hideShortDrives: boolean;
   export let recordKind: ActivitySelection['kind'];
   export let data: ListResult;
@@ -24,6 +26,8 @@
   let previousRecord = '';
   let detailPane: HTMLDivElement;
   let backButton: HTMLButtonElement;
+  let chargeMapHeading: HTMLHeadingElement;
+  let returnToChargeMap = false;
   let listPosition: {row: HTMLButtonElement; top: number} | undefined;
   $: driving = data.action === 'drives';
   const batchSize = 20;
@@ -64,6 +68,7 @@
   }
 
   function openRecord(record: number, row: HTMLButtonElement, kind: ActivitySelection['kind'] = recordKind) {
+    returnToChargeMap = false;
     listPosition = {row, top:row.getBoundingClientRect().top};
     selectRecord(record, kind);
   }
@@ -76,6 +81,11 @@
     await tick();
     if (key !== previousRecord || !detailPane?.isConnected) return;
 
+    if (record === null && returnToChargeMap && chargeMapHeading?.isConnected) {
+      returnToChargeMap = false;
+      chargeMapHeading.focus();
+      return;
+    }
     if (!window.matchMedia('(max-width: 760px)').matches) {
       if (record !== null) detailPane.scrollTop = 0;
     } else if (record !== null) {
@@ -101,6 +111,12 @@
     <div class="tm-band">{#each modeKeys as mode}<i style:width={(energy ? totals[mode]/energy*100 : 0)+'%'}></i>{/each}</div>
     <div class="tm-legend">{#each modeKeys as mode}<span><i class={'tm-dot '+mode}></i>{modes[mode]} · {fmt(totals[mode])} kWh（{fmt(energy ? totals[mode]/energy*100 : 0)}%）</span>{/each}</div>
   </section>
+  {#if id === null}
+    <section class="tm-panel">
+      <h2 bind:this={chargeMapHeading} tabindex="-1">充电地图</h2>
+      <ChargeMap charges={mapCharges} onDetail={() => {returnToChargeMap = true;}}/>
+    </section>
+  {/if}
 {/if}
 <div class="tm-split" class:open={!!id} class:driving>
   <section class="tm-panel tm-records">
@@ -146,7 +162,7 @@
       <TripView data={detail}/>
     {:else if detail?.action === 'charge'}
       <ChargeDetail {detail}/>
-    {:else}<section class="tm-panel"><h2>{driving?'记录详情':'充电详情'}</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
+    {:else if driving}<section class="tm-panel"><h2>记录详情</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
   </div>
 </div>
 </div>
@@ -156,6 +172,7 @@
   .drive-day {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:12px 0 0;padding:8px;border-radius:6px;background:var(--surface-alt);font-size:13px;font-variant-numeric:tabular-nums}
   .drive-day span {color:var(--muted);font-weight:500;white-space:nowrap}
   .list-end {height:1px}
+  .tm-split:not(.open):not(.driving) {grid-template-columns:minmax(0,1fr)}
   @media(min-width:761px) {
     .tm-split.driving {grid-template-columns:var(--drive-detail-columns)}
     .tm-detail {position:sticky;top:var(--record-detail-top,16px);min-width:0;max-height:calc(100dvh - max(72px,var(--record-detail-top,16px) + 16px));overflow:auto}

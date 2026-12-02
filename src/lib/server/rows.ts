@@ -43,6 +43,7 @@ const charge = projection({
   id: number, start: number, end: number, mode, energy: nullableNumber, meterEnergy: nullableNumber,
   duration: nullableNumber, address: nullableText, cost: nullableNumber, startSoc: nullableNumber, endSoc: nullableNumber
 });
+const chargeLocation = projection({lat: nullableNumber, lon: nullableNumber});
 const mapPoint = projection({ time: number, lat: nullableNumber, lon: nullableNumber, driveId: number });
 const driveTelemetry = projection({
   speed: nullableNumber, power: nullableNumber, soc: nullableNumber, elevation: nullableNumber, temperature: nullableNumber,
@@ -73,9 +74,9 @@ export const projections = {
   charge: (row: GrafanaRow) => ({ ...charge(row),
     startRatedRange: nullableNumber(row.startRatedRange), endRatedRange: nullableNumber(row.endRatedRange),
     averageOutsideTemperature: nullableNumber(row.averageOutsideTemperature),
-    lat: nullableNumber(row.lat), lon: nullableNumber(row.lon) }),
+    ...chargeLocation(row) }),
   stateHistory: projection({ state: text, start: number, end: number }),
-  chargeDelta: (row: GrafanaRow) => ({...charge(row), endMicros:number(row.endMicros)}),
+  chargeDelta: (row: GrafanaRow) => ({...charge(row), ...chargeLocation(row), endMicros:number(row.endMicros)}),
   positions: (row: GrafanaRow) => 'speed' in row ? { ...mapPoint(row), ...driveTelemetry(row) } : mapPoint(row),
   chargePoints: chargePoint, points: chargePoint,
   battery: projection({ id: number, endMicros: number, time: number, energy: number,

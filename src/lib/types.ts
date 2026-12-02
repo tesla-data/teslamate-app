@@ -59,6 +59,8 @@ export interface Charge {
   endSoc: number | null;
   address: string | null;
   mode: ChargeMode;
+  lat?: number | null;
+  lon?: number | null;
 }
 
 export interface ChartPoint {

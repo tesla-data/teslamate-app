@@ -151,17 +151,20 @@ async function refreshUpdates(car: number, ctx: ServiceContext, connection: Graf
   });
 }
 
+type ChargesCache = HistoryCache<DataMap['charges']> & {version:1};
+
 async function refreshCharges(car: number, ctx: ServiceContext, connection: GrafanaSource): Promise<Cached<DataMap['charges']>> {
   const key = cacheDirectory(connection, car) + '/charge.json';
   const credential = await digest([connection.url, car, connection.key]);
   return coalesced(key + '/' + credential, async () => {
-    const saved = await ctx.store.get<HistoryCache<DataMap['charges']>>(key);
-    const entry = saved?.credential === credential ? saved : null;
+    const saved = await ctx.store.get<HistoryCache<DataMap['charges']> & Partial<Pick<ChargesCache, 'version'>>>(key);
+    const previous = saved?.credential === credential ? saved : null;
+    const entry = previous?.version === 1 ? previous : null;
     let cursor = entry?.cursor;
     let delta;
     try {
       delta = await ctx.query('chargeDelta', cursor ? {car, from:cursor.endMicros, id:cursor.id} : {car}, connection);
-    } catch (error) { return stale(entry, error); }
+    } catch (error) { return stale(previous, error); }
     if (entry && delta.chargeDelta.length === 0) return entry.value;
 
     const charges = new Map(entry?.value.charges.map(charge => [charge.id, charge]));
@@ -171,7 +174,7 @@ async function refreshCharges(car: number, ctx: ServiceContext, connection: Graf
       charges.set(charge.id, charge);
     }
     const value = {charges:Array.from(charges.values()).sort((a, b) => b.start - a.start || b.id - a.id)};
-    await ctx.store.put<HistoryCache<DataMap['charges']>>(key, {credential, cursor, value, savedAt:Date.now()});
+    await ctx.store.put<ChargesCache>(key, {version:1, credential, cursor, value, savedAt:Date.now()});
     return value;
   });
 }

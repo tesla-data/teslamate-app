@@ -1,46 +1,15 @@
 import * as L from 'leaflet';
 import { cellToBoundary, isValidCell } from 'h3-js';
 import type { FootprintCell, Point, StatMarker } from '../types.ts';
+import { groupPins, nearLongitude } from './map-pins.ts';
 import 'leaflet/dist/leaflet.css';
 
 export type Selection = {kind: 'drive' | 'charge'; id: number} | null;
 type Pin = {marker: StatMarker; location: L.LatLngTuple};
-type PinGroup = {anchor: Pin; point: L.Point; markers: StatMarker[]};
 
 const pinGlyph = {start: '起', end: '终', charge: 'ϟ'} as const;
 const routeColors = ['#08765e', '#226ca0', '#81609a', '#a25a38'];
 const pinSize = 44;
-
-// Use the same world copy for the grid, routes and pins at the date line.
-function nearLongitude(lon: number, reference: number) {
-  return lon + 360 * Math.round((reference - lon) / 360);
-}
-
-function groupPins(map: L.Map, pins: Pin[]) {
-  const buckets = new Map<string, PinGroup[]>();
-  const groups: PinGroup[] = [];
-  for (const pin of pins) {
-    const point = map.project(pin.location);
-    const x = Math.floor(point.x / pinSize), y = Math.floor(point.y / pinSize);
-    let match: PinGroup | undefined;
-    for (let col = x - 1; col <= x + 1 && !match; col++) {
-      for (let row = y - 1; row <= y + 1 && !match; row++) {
-        match = buckets.get(col + ',' + row)?.find(group => point.distanceTo(group.point) < pinSize);
-      }
-    }
-    if (match) {
-      match.markers.push(pin.marker);
-    } else {
-      const group = {anchor: pin, point, markers: [pin.marker]};
-      const key = x + ',' + y;
-      const bucket = buckets.get(key) ?? [];
-      bucket.push(group);
-      buckets.set(key, bucket);
-      groups.push(group);
-    }
-  }
-  return groups;
-}
 
 export function createStatsMap(host: HTMLElement, callbacks: {
   cell: (time: number) => void;
@@ -70,18 +39,19 @@ export function createStatsMap(host: HTMLElement, callbacks: {
     symbols.clearLayers();
     const groups = selected?.kind === 'drive'
       ? [
-          ...groupPins(map, pins.filter(pin => !matches(pin.marker))),
-          ...groupPins(map, pins.filter(pin => matches(pin.marker)))
+          ...groupPins(map, pins.filter(pin => !matches(pin.marker)), pinSize),
+          ...groupPins(map, pins.filter(pin => matches(pin.marker)), pinSize)
         ]
-      : groupPins(map, pins);
+      : groupPins(map, pins, pinSize);
     for (const group of groups) {
       const first = group.anchor.marker;
-      const multiple = group.markers.length > 1;
-      const kind = group.markers.every(marker => marker.kind === first.kind) ? first.kind : 'mixed';
-      const active = group.markers.some(matches);
-      const title = multiple ? '查看此处的 ' + group.markers.length + ' 条记录' : callbacks.markerTitle(first);
+      const markers = group.pins.map(pin => pin.marker);
+      const multiple = markers.length > 1;
+      const kind = markers.every(marker => marker.kind === first.kind) ? first.kind : 'mixed';
+      const active = markers.some(matches);
+      const title = multiple ? '查看此处的 ' + markers.length + ' 条记录' : callbacks.markerTitle(first);
       const selectedEndpoints = active && selected?.kind === 'drive' && kind === 'mixed';
-      const glyph = selectedEndpoints ? '起终' : multiple ? group.markers.length : pinGlyph[first.kind];
+      const glyph = selectedEndpoints ? '起终' : multiple ? markers.length : pinGlyph[first.kind];
       const icon = L.divIcon({
         className: 'stats-map-pin ' + kind + (active ? ' active' : ''), iconSize: [pinSize, pinSize],
         html: '<span>' + glyph + '</span>'
@@ -89,7 +59,7 @@ export function createStatsMap(host: HTMLElement, callbacks: {
       const symbol = L.marker(group.anchor.location, {icon, title, zIndexOffset: active ? 1000 : 0}).addTo(symbols);
       const element = symbol.getElement();
       element?.setAttribute('aria-label', title);
-      const open = () => callbacks.markers(group.markers, element);
+      const open = () => callbacks.markers(markers, element);
       symbol.on('click', open);
       element?.addEventListener('keydown', event => {
         if (event.key !== 'Enter' && event.key !== ' ') return;

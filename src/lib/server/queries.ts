@@ -98,11 +98,13 @@ export function chargeRows(car: number, condition: string, extraColumns = '', ex
     ${chargerMode()} ORDER BY cp.start_date DESC, cp.id DESC`;
 }
 
+const chargeCoordinates = 'p.latitude AS lat, p.longitude AS lon';
+const chargePosition = 'LEFT JOIN positions p ON p.id = cp.position_id';
+
 export function chargeDetail(car: number, id: number) {
   return chargeRows(car, `id = ${id}`, `,
     cp.start_rated_range_km AS "startRatedRange", cp.end_rated_range_km AS "endRatedRange",
-    cp.outside_temp_avg AS "averageOutsideTemperature", p.latitude AS lat, p.longitude AS lon`,
-    `LEFT JOIN positions p ON p.id = cp.position_id`);
+    cp.outside_temp_avg AS "averageOutsideTemperature", ${chargeCoordinates}`, chargePosition);
 }
 
 const afterSession = (cursor: SessionCursor) =>
@@ -111,7 +113,8 @@ const afterSession = (cursor: SessionCursor) =>
 export interface UpdateCursor {startMicros: number; id: number}
 
 export function chargeHistory(car: number, cursor?: SessionCursor) {
-  return chargeRows(car, cursor ? afterSession(cursor) : 'true', `, ${micros('cp.end_date')} AS "endMicros"`);
+  return chargeRows(car, cursor ? afterSession(cursor) : 'true',
+    `, ${micros('cp.end_date')} AS "endMicros", ${chargeCoordinates}`, chargePosition);
 }
 
 export function positions(car: number, selection: Interval, mapOnly: boolean): string;

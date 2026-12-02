@@ -305,7 +305,7 @@
             {#if recentChargeCache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(recentChargeCache.savedAt)} 保存的充电记录。</p>{/if}
             {#if records}
               {#key records.action==='charges' ? chargeRange : records.action}
-                <Records data={records} {recentCharges} {hideShortDrives} {recordKind} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
+                <Records data={records} mapCharges={matchingCharges?.charges ?? []} {recentCharges} {hideShortDrives} {recordKind} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
               {/key}
             {:else if data.action!=='drives' && data.action!=='charges'}
               <Dashboard {data} {vehicle} {showFullVin}

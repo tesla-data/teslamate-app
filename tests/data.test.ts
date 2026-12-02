@@ -228,10 +228,13 @@ test('driving history returns twenty records, a precise cursor and full-day tota
 test('charging history queries completed records by their exact ending time and ID', async () => {
   const {source, requests} = fixture({
     chargeDelta: Array.from({ length: 51 }, (_, id) =>
-      ({id, start: 1000, end: 2000, endMicros: 2000001, mode: 'unknown'})),
+      ({id, start: 1000, end: 2000, endMicros: 2000001, mode: 'unknown', lat: '31.2', lon: '121.5'})),
   });
   const data = await queryData('chargeDelta', {car: 1}, source);
   assert.equal(data.chargeDelta.length, 51);
+  assert.equal(data.chargeDelta[0].lat, 31.2);
+  assert.equal(data.chargeDelta[0].lon, 121.5);
+  assert.match(requests[0].rawSql, /LEFT JOIN positions p ON p.id = cp.position_id/);
   assert.match(requests[0].rawSql, /car_id = 1 AND end_date IS NOT NULL/);
   assert.doesNotMatch(requests[0].rawSql, /OFFSET|\(end_date, id\) >/);
   await queryData('chargeDelta', {car: 1, from: 2000001, id: 51}, source);

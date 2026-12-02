@@ -303,6 +303,27 @@ test('charge history returns all cached and new records independent of page and 
   expect(queries).toEqual([{car:1}, {car:1, from:200100, id:1}, {car:1, from:200900, id:2}]);
 });
 
+test('charging history backfills locations in an older cache before resuming incremental sync', async () => {
+  const ctx = fixture();
+  const dir = new Bun.CryptoHasher('md5').update('https://example.org/grafana1').digest('hex');
+  const key = `cache/${dir}/charge.json`;
+  const credential = await digest(['https://example.org/grafana', 1, base.key]);
+  const charge = {id:1, start:100, end:200, energy:12, meterEnergy:null, duration:30,
+    cost:null, startSoc:null, endSoc:null, address:null, mode:'ac'} as const;
+  await ctx.store.put(key, {credential, cursor:{endMicros:200100, id:1}, value:{charges:[charge]}, savedAt:10});
+  const queries: unknown[] = [];
+  const service = {...ctx, query:(async (_action, params) => {
+    queries.push(params);
+    if (params.from) return {chargeDelta:[]};
+    return {chargeDelta:[{...charge, endMicros:200100, lat:31.2, lon:121.5}]};
+  }) as ServiceContext['query']};
+
+  const expected = {charges:[{...charge, lat:31.2, lon:121.5}]};
+  expect(await handleAction('charges', base, service)).toEqual(expected);
+  expect(await handleAction('charges', base, service)).toEqual(expected);
+  expect(queries).toEqual([{car:1}, {car:1, from:200100, id:1}]);
+});
+
 test('invalid dates and arbitrary actions are rejected before querying',async()=>{
  const ctx=fixture();
  for(const [action,params] of [['share',{kind:'range',to:0}],['sql',{}]] as const) {
