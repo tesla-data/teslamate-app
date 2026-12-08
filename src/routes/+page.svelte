@@ -32,7 +32,7 @@
   let mobileNavOpen=false;
   let mobileNav: HTMLDivElement, mobileNavToggle: HTMLButtonElement;
   let pageHeading: HTMLDivElement;
-  let statsRevision=0;
+  let statsRevision=0, statsLoading=false;
   let queryController: AbortController | undefined, detailController: AbortController | undefined, connectController: AbortController | undefined;
   const profileId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16).padStart(8,'0')).join('');
   $: matchingCharges = data?.action === 'charges' ? chargeHistory(data.charges,chargeRange) : null;
@@ -44,6 +44,7 @@
   $: isSettings = !connection || view==='settings';
   $: title = isSettings ? '实例设置' : nav.find(n=>n[0]===view)?.[1] || '车辆概览';
   $: driveSelected = view==='drives' && id!==null;
+  $: refreshBusy = connecting || loading || detailBusy || loadingMore || (view==='stats' && statsLoading);
 
   function save() {
     localStorage.setItem(profileKey,JSON.stringify(profiles));
@@ -179,6 +180,7 @@
   async function refresh() {
     queryController?.abort();data=null;error='';loading=false;loadingMore=false;loadMoreError='';loadDetail();
     chargeLimit=CHARGE_BATCH_SIZE; recentCharges=[]; recentChargeCache=undefined;
+    if (view!=='stats') statsLoading=false;
     if (!connection || view==='settings' || !car) return;
     if (view==='stats') {statsRevision++; return}
     const profile = connection;
@@ -267,7 +269,12 @@
       </div>
       {#if connection}<VehiclePicker {vehicles} {car} onSelect={changeCar}/>{:else}<div class="tm-tools"><span class="tm-label">车辆数据</span></div>{/if}
       <div class="tm-tools">
-        {#if connection}<button class="tm-icon-button" aria-label="刷新数据" title="刷新数据" disabled={loading || connecting} on:click={()=>view==='settings' && connection?connect(connection,false):refresh()}><Icon name="refresh" size={17}/></button>{/if}
+        {#if connection}
+          <button class="tm-icon-button tm-refresh" type="button" aria-label="刷新数据" title={refreshBusy?'正在拉取数据':'刷新数据'}
+            aria-busy={refreshBusy} disabled={refreshBusy} on:click={()=>view==='settings' && connection?connect(connection,false):refresh()}>
+            <Icon name="refresh" size={17}/>
+          </button>
+        {/if}
       </div>
     </header>
     <div class="tm-content" class:drive-selected={driveSelected}>
@@ -285,7 +292,7 @@
           <section class="tm-panel" role="status">正在打开行驶统计…</section>
         {:then module}
           {#key JSON.stringify([connection.id,connection.url,connection.key,car])}
-            <module.default {connection} {car} {hideShortDrives} revision={statsRevision}/>
+            <module.default {connection} {car} {hideShortDrives} revision={statsRevision} bind:busy={statsLoading}/>
           {/key}
         {:catch}
           <p class="tm-msg error" role="alert">统计页面加载失败，请刷新页面重试。</p>
@@ -319,6 +326,11 @@
 </div>
 
 <style>
+  @media (prefers-reduced-motion:no-preference) {
+    .tm-refresh:disabled :global(svg) {animation:refresh-spin 1s linear infinite}
+  }
+  @keyframes refresh-spin {to {transform:rotate(360deg)}}
+
   @media(min-width:761px) {
     .drive-selected {--record-detail-top:64px}
     .drive-selected .tm-heading {position:sticky;top:0;z-index:2;background:var(--bg)}

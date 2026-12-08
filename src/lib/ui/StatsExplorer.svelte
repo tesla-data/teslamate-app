@@ -10,7 +10,9 @@
   import {monthRange,parseStatsRoute,statsHash,type StatsRecord,type StatsRoute} from './stats-route.ts';
   import {statsResource} from './stats-resource.svelte.ts';
 
-  let {connection,car,revision,hideShortDrives}:{connection:Profile;car:number;revision:number;hideShortDrives:boolean}=$props();
+  let {connection,car,revision,hideShortDrives,busy=$bindable(false)}:{
+    connection:Profile;car:number;revision:number;hideShortDrives:boolean;busy?:boolean
+  }=$props();
   let route=$state<StatsRoute>(parseStatsRoute(typeof window==='undefined'?'#stats':window.location.hash));
   let attempt=$state(0);
   let daysAttempt=$state(0), footprintAttempt=$state(0);
@@ -35,6 +37,9 @@
   const record=statsResource(()=>recordKey,version,(key,signal)=>{
     const [kind,id]=key.split('-');
     return request(kind==='drive'?'drive':'charge',connection,{car,id:Number(id)},signal);
+  });
+  $effect(()=>{
+    busy=years.pending || monthly.pending || footprint.pending || daily.pending || record.pending;
   });
   const scrollPositions=new Map<string,number>();
   function level(r:StatsRoute) {
