@@ -142,14 +142,20 @@
             {#key recordKey}
               {#if record.data?.action==='drive'}
                 <ShareForm {connection} {car} target={{kind:'drive',drive:record.data.drive}}/>
-              {:else if record.data?.action==='charge'}
-                <ShareForm {connection} {car} target={{kind:'charge',charge:record.data.charge}}/>
               {/if}
             {/key}
           </div>
           {@render cache(record.data)}
           {#if record.data?.action==='drive'}<TripView data={record.data}/>
-          {:else if record.data?.action==='charge'}<ChargeDetail detail={record.data}/>
+          {:else if record.data?.action==='charge'}
+            {@const detail = record.data}
+            <ChargeDetail {detail}>
+              {#snippet share()}
+                {#key detail.charge.id}
+                  <ShareForm {connection} {car} target={{kind:'charge',charge:detail.charge}}/>
+                {/key}
+              {/snippet}
+            </ChargeDetail>
           {:else}{@render status(record)}{/if}
         </div>
       </StatsDay>

@@ -157,17 +157,14 @@
   <div class="tm-detail tm-stack" bind:this={detailPane}>
     {#if detail?._cache?.stale}<p class="tm-msg" role="status">上游暂时不可用，详情保存于 {updatedAt(detail._cache.savedAt)}。</p>{/if}
     {#if id}
-      <div class="tm-actions detail-actions" class:has-share={detail?.action==='charge'}>
-        <button class="tm-btn tm-mobile" bind:this={backButton} on:click={()=>selectRecord(null)}><Icon name="back" size={15}/> 返回列表</button>
-        {#if detail?.action==='charge'}{@render chargeShare()}{/if}
-      </div>
+      <button class="tm-btn tm-mobile" bind:this={backButton} on:click={()=>selectRecord(null)}><Icon name="back" size={15}/> 返回列表</button>
     {/if}
     {#if detailError}<section class="tm-panel"><p class="tm-msg error" role="alert">{detailError}</p><button class="tm-btn" on:click={retryDetail}>重试</button></section>
     {:else if detailBusy}<section class="tm-panel" role="status">读取详情中…</section>
     {:else if detail?.action === 'drive'}
       <TripView data={detail}/>
     {:else if detail?.action === 'charge'}
-      <ChargeDetail {detail}/>
+      <ChargeDetail {detail} share={chargeShare}/>
     {:else if driving}<section class="tm-panel"><h2>记录详情</h2><p class="tm-empty">选择左侧的一条记录查看详情</p></section>{/if}
   </div>
 </div>
@@ -180,7 +177,6 @@
   .list-end {height:1px}
   .tm-split:not(.open):not(.driving) {grid-template-columns:minmax(0,1fr)}
   @media(min-width:761px) {
-    .detail-actions:not(.has-share) {display:none}
     .tm-split.driving {grid-template-columns:var(--drive-detail-columns)}
     .tm-detail {position:sticky;top:var(--record-detail-top,16px);min-width:0;max-height:calc(100dvh - max(72px,var(--record-detail-top,16px) + 16px));overflow:auto}
   }
