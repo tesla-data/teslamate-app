@@ -1,5 +1,6 @@
 import {test, expect, setSystemTime} from 'bun:test';
 import {handleAction, readShare, type ServiceContext} from '../src/lib/server/service.ts';
+import {sharedDayPage} from '../src/lib/server/shared-day.ts';
 import type {QueryAction, QueryMap} from '../src/lib/server/data.ts';
 import {digest} from '../src/lib/server/digest.ts';
 import {DataError} from '../src/lib/server/errors.ts';
@@ -14,7 +15,7 @@ function fixture() {
   };
   const positions = [{time:10, lat:1, lon:2, speed:3}];
   const results: Partial<QueryMap> = {
-    positions:{positions}, trip:{positions, drives:[], charges:[],chargePoints:[]},
+    positions:{positions}, statsDay:{positions,drives:[],charges:[],markers:[]}, statsMonthDays:{days:[]},
     drives:{drives:[],hasMore:false,page:1}, updates:{updates:[]}, updateDelta:{updates:[]},
     chargeDelta:{chargeDelta:[]}
   };
@@ -156,7 +157,7 @@ test('drive, charge and local-day shares use matching public and storage paths',
   const service = {...ctx, query: (async action => {
     if (action === 'drive') return {drive:{id:42},positions:[]};
     if (action === 'charge') return {charge:{id:23},points:[]};
-    return {positions:[],drives:[],charges:[],chargePoints:[]};
+    return action === 'statsMonthDays' ? {days:[]} : {positions:[],drives:[],charges:[],markers:[]};
   }) as ServiceContext['query']};
   const from = Date.parse('2026-11-01T00:00:00-04:00');
   const to = Date.parse('2026-11-02T00:00:00-05:00');
@@ -191,6 +192,52 @@ test('day shares use the local date and reject partial days', async () => {
   await expect(handleAction('share',{...day,from:from+1},ctx)).rejects.toMatchObject({status:400});
   await expect(handleAction('share',{...day,to:to+86400000},ctx)).rejects.toMatchObject({status:400});
   expect(await handleAction('share',day,ctx)).toEqual({path:'/s/4de5476ea2615c7beb8dc48f22e4b14b/s/261208.json'});
+});
+
+test('a day share publishes its timeline, markers and complete drive and charge details together', async () => {
+  const ctx = fixture();
+  const from = Date.UTC(2026,11,8), to = from + 86400000;
+  const drive = {id:42,start:from-1000,end:from+1000};
+  const charge = {id:42,start:to-1000,end:to+1000};
+  const marker = {kind:'end',id:42,time:drive.end,lat:31,lon:121,label:'行程终点'};
+  const summary = {period:'2026-12-08',drives:0,charges:1};
+  const driveDetail = {drive:{...drive,startOdometer:500},positions:[{time:drive.start,lat:31,lon:121,driveId:42}]};
+  const chargeDetail = {charge:{...charge,lat:31,lon:121},points:[{chargeId:42,time:charge.end,power:20}]};
+  let failCharge = true;
+  const service = {...ctx, query:(async (action,params) => {
+    if (action === 'statsDay') return {positions:[],drives:[drive],charges:[charge],markers:[marker]};
+    if (action === 'statsMonthDays') return {days:[summary]};
+    expect(params).toEqual({car:1,id:42});
+    if (action === 'drive') return driveDetail;
+    if (action === 'charge') {
+      if (failCharge) throw new DataError(502,'读取充电详情失败');
+      return chargeDetail;
+    }
+    throw new Error('Unexpected query: ' + action);
+  }) as ServiceContext['query']};
+  const input = {...base,kind:'day',from,to,timezone:'UTC'};
+  await expect(handleAction('share',input,service)).rejects.toMatchObject({status:502});
+  expect(ctx.files.size).toBe(0);
+
+  failCharge = false;
+  const {path} = await handleAction('share',input,service);
+  const snapshot = await readShare(path,ctx.store);
+  expect(snapshot).toMatchObject({
+    kind:'day',drives:[drive],charges:[charge],markers:[marker],summary,
+    records:{'drive-42':{kind:'drive',...driveDetail},'charge-42':{kind:'charge',...chargeDetail}}
+  });
+  expect(ctx.files.size).toBe(1);
+  if (snapshot?.kind!=='day') throw new Error('Missing day share');
+  expect(sharedDayPage(snapshot,null).record).toBeNull();
+  expect(sharedDayPage(snapshot,'drive-42').record).toMatchObject({kind:'drive',...driveDetail});
+  expect(sharedDayPage(snapshot,'charge-42').record).toMatchObject({kind:'charge',...chargeDetail});
+  expect(sharedDayPage(snapshot,'charge-43').record).toBeNull();
+  expect(sharedDayPage(snapshot,'drive-42').snapshot).not.toHaveProperty('records');
+
+  failCharge = true;
+  const original = ctx.files.get(path.slice(1));
+  await expect(handleAction('share',input,service)).rejects.toMatchObject({status:502});
+  expect(ctx.files.get(path.slice(1))).toBe(original);
 });
 test('update history uses one persistent file per instance and vehicle', async () => {
   const ctx = fixture();

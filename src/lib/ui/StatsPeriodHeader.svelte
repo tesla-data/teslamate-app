@@ -5,12 +5,12 @@
 
   export let title: string;
   export let backLabel: string;
-  export let onBack: () => void;
+  export let onBack: (() => void) | undefined = undefined;
   export let summary: PeriodStat | undefined;
 </script>
 
 <section class="tm-panel period">
-  <button type="button" class="back" on:click={onBack}><Icon name="back" size={14}/>{backLabel}</button>
+  {#if onBack}<button type="button" class="back" on:click={onBack}><Icon name="back" size={14}/>{backLabel}</button>{/if}
   <div class="period-head"><h2>{title}</h2><slot/></div>
   {#if summary}
     <dl>

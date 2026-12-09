@@ -22,7 +22,7 @@
   export let onMode: (mode: 'list' | 'map') => void;
   export let onFocus: (record: Selection) => void;
   export let onDetail: (record: Selection) => void;
-  export let onBack: () => void;
+  export let onBack: (() => void) | undefined = undefined;
 
   const dateLabel = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
   $: hiddenIds = new Set(hideShortDrives ? drives.filter(isShortDrive).map(drive => drive.id) : []);

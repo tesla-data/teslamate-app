@@ -1,6 +1,7 @@
 <script lang="ts">
   import TripView from '$lib/ui/TripView.svelte';
   import ChargeDetail from '$lib/ui/ChargeDetail.svelte';
+  import SharedDay from '$lib/ui/SharedDay.svelte';
   import '$lib/ui/ui.css';
   import type { PageData } from './$types';
   export let data: PageData;
@@ -9,9 +10,11 @@
 </script>
 <svelte:head><title>{title} · TeslaMate</title><meta name="referrer" content="no-referrer" /></svelte:head>
 <main class="shared">
-  <header><strong>TeslaMate</strong>{#if snapshot.kind==='day'}<time datetime={snapshot.day}>{snapshot.day}</time>{/if}</header>
+  <header><strong>TeslaMate</strong></header>
   {#if snapshot.kind==='charge'}
     <div class="tm-stack"><ChargeDetail detail={snapshot}/></div>
+  {:else if snapshot.kind==='day'}
+    {#key snapshot.day}<SharedDay {snapshot} record={data.record}/>{/key}
   {:else}
     <TripView data={snapshot}/>
   {/if}

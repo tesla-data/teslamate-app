@@ -101,10 +101,16 @@ export interface TripData {
   charges?: Charge[];
   chargePoints?: ChargePoint[];
 }
-export type ShareSnapshot =
+export type SharedRecord =
   | ({ kind: 'drive' } & DataMap['drive'])
-  | ({ kind: 'charge' } & DataMap['charge'])
-  | { kind: 'day'; day: string; from: number; to: number; positions: Point[]; drives: Drive[]; charges: Charge[]; chargePoints: ChargePoint[] };
+  | ({ kind: 'charge' } & DataMap['charge']);
+
+type SharedDay = {kind:'day';day:string;from:number;to:number};
+export type DayShareSnapshot = SharedDay & (
+  | (DataMap['statsDay'] & {summary?:PeriodStat;records:Record<string,SharedRecord>})
+  | (Omit<DataMap['statsDay'],'markers'> & {chargePoints:ChargePoint[]})
+);
+export type ShareSnapshot = SharedRecord | DayShareSnapshot;
 
 export interface VehicleStateInterval { state: string; start: number; end: number }
 export interface VehicleStateHistory { from: number; to: number; intervals: VehicleStateInterval[] }

@@ -5,7 +5,7 @@ import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
 import { isSharePath } from '../share-path.ts';
 
-import type { Cached, DataAction, DataMap, DataParams, GrafanaSource, ShareSnapshot } from '../types.ts';
+import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, SharedRecord, ShareSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
 import type { queryData } from './data.ts';
 import type { UpdateCursor } from './queries.ts';
@@ -330,15 +330,38 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   } else if (kind === 'day' && from != null && to != null) {
     const day = sharedDay(from,to,timezone);
     key = directory + '/s/' + day.slice(2).replaceAll('-','') + '.json';
-    const {positions, drives, charges, chargePoints} = await ctx.query('trip', {car,from,to,timezone}, connection);
-    if (!drives || !charges || !chargePoints) throw fail(502, '行程快照缺少明细');
-    data = {kind:'day',day,from,to,positions,drives,charges,chargePoints};
+    data = await daySnapshot(day,{car,from,to,timezone},ctx,connection);
   } else throw fail(400, '分享范围无效');
   const identity = await owner();
   const entry = await ctx.store.get<ShareRecord>(key);
   if (entry && entry.owner !== identity) throw fail(409,'此分享地址已被其他连接使用');
   await ctx.store.put<ShareRecord>(key, {owner:identity,data});
   return {path:'/' + key};
+}
+
+async function daySnapshot(day: string, params: DataParams & {from:number;to:number},
+  ctx: ServiceContext, connection: GrafanaSource): Promise<DayShareSnapshot> {
+  const [daily,{days}] = await Promise.all([
+    ctx.query('statsDay',params,connection),
+    ctx.query('statsMonthDays',params,connection)
+  ]);
+  const targets = [
+    ...daily.drives.map(({id})=>({kind:'drive' as const,id})),
+    ...daily.charges.map(({id})=>({kind:'charge' as const,id}))
+  ];
+  const records: Record<string,SharedRecord> = {};
+  // Bound concurrent upstream queries while collecting complete sessions, including those that cross midnight.
+  const batchSize = 4;
+  for (let start=0; start<targets.length; start+=batchSize) {
+    await Promise.all(targets.slice(start,start+batchSize).map(async ({kind,id})=>{
+      const paramsForRecord = {car:params.car,id};
+      records[kind+'-'+id] = kind==='drive' ?
+        {kind,...await ctx.query('drive',paramsForRecord,connection)} :
+        {kind,...await ctx.query('charge',paramsForRecord,connection)};
+    }));
+  }
+  const {from,to} = params;
+  return {kind:'day',day,from,to,...daily,summary:days.find(row=>row.period===day),records};
 }
 
 function sharedDay(from: number, to: number, timeZone = 'UTC') {
