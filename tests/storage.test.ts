@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 async function checkStore(store: Store) {
-  const key = 'shares/v1/demo';
+  const key = 's/4de5476ea2615c7beb8dc48f22e4b14b/d/42.json';
   expect(await store.get(key)).toBeNull();
   await store.put(key, { count: 1 });
   expect(await store.get(key)).toEqual({ count: 1 });
@@ -63,6 +63,17 @@ test('local store persists snapshots and rejects paths outside the data director
   await expect(getStore().put('../escape', {})).rejects.toThrow('Invalid storage key');
 });
 
+test('existing plain JSON cache files are readable before their next gzip write', async () => {
+  process.env.DATA_DIR = directory;
+  process.env.STORAGE_DRIVER = 'file';
+  await mkdir(join(directory,'cache/demo'),{recursive:true});
+  for (const name of ['battery.json','charge.json','updates.json']) {
+    const key = 'cache/demo/' + name;
+    await writeFile(join(directory,key),JSON.stringify(cacheValue));
+    expect(await getStore().get(key)).toEqual(cacheValue);
+  }
+});
+
 test('R2 stores gzip caches and JSON snapshots in the configured bucket', async () => {
   const objects = new Map<string, BodyInit>();
   const store = r2Store({
@@ -78,6 +89,8 @@ test('R2 stores gzip caches and JSON snapshots in the configured bucket', async 
   });
   await checkStore(store);
   await checkCache(store, () => new Response(objects.get(cacheKey)).arrayBuffer());
+  objects.set(cacheKey, JSON.stringify(cacheValue));
+  expect(await store.get(cacheKey)).toEqual(cacheValue);
 });
 
 test('S3 sends signed object operations and distinguishes missing objects', async () => {

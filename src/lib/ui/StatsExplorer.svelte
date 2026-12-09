@@ -5,6 +5,7 @@
   import StatsDay from './StatsDay.svelte';
   import TripView from './TripView.svelte';
   import ChargeDetail from './ChargeDetail.svelte';
+  import ShareForm from './ShareForm.svelte';
   import Icon from './Icon.svelte';
   import {dayRange,request,updatedAt,type Profile} from './format.ts';
   import {monthRange,parseStatsRoute,statsHash,type StatsRecord,type StatsRoute} from './stats-route.ts';
@@ -130,8 +131,22 @@
         mode={route.dayView} focus={route.focus} showDetail={route.detail}
         onMode={mode=>navigate({...route,dayView:mode},true)} onFocus={focus=>navigate({...route,focus},true)}
         onDetail={openDetail} onBack={()=>back({...route,day:null,detail:false,focus:null,dayView:'list'})}>
+        <svelte:fragment slot="dayShare">
+          {#key route.day}
+            <ShareForm {connection} {car} target={{kind:'day',day:route.day,timezone}}/>
+          {/key}
+        </svelte:fragment>
         <div class="tm-stack">
-          <button class="tm-btn detail-back" onclick={()=>back({...route,detail:false})}><Icon name="back" size={16}/>返回当日记录</button>
+          <div class="tm-actions">
+            <button class="tm-btn" onclick={()=>back({...route,detail:false})}><Icon name="back" size={16}/>返回当日记录</button>
+            {#key recordKey}
+              {#if record.data?.action==='drive'}
+                <ShareForm {connection} {car} target={{kind:'drive',drive:record.data.drive}}/>
+              {:else if record.data?.action==='charge'}
+                <ShareForm {connection} {car} target={{kind:'charge',charge:record.data.charge}}/>
+              {/if}
+            {/key}
+          </div>
           {@render cache(record.data)}
           {#if record.data?.action==='drive'}<TripView data={record.data}/>
           {:else if record.data?.action==='charge'}<ChargeDetail detail={record.data}/>
@@ -144,6 +159,3 @@
     {/if}
   </div>
 {/if}
-<style>
-  .detail-back {justify-self:start}
-</style>

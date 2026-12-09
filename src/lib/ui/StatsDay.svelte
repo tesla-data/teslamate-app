@@ -34,7 +34,9 @@
 
 <div class="tm-stack" class:detail-open={showDetail}>
   <div class="day-heading">
-    <StatsPeriodHeader title={dateLabel.format(new Date(day + 'T12:00:00'))} backLabel="返回月度统计" {onBack} {summary}/>
+    <StatsPeriodHeader title={dateLabel.format(new Date(day + 'T12:00:00'))} backLabel="返回月度统计" {onBack} {summary}>
+      {#if !showDetail}<slot name="dayShare"/>{/if}
+    </StatsPeriodHeader>
   </div>
   {#if !showDetail}<StatsMode {mode} {onMode}/>{/if}
   <div class="stats-split" class:is-map={mode === 'map'} class:is-list={mode === 'list'} class:has-detail={showDetail}>

@@ -4,9 +4,10 @@
   import chargePin from './charge-pin.svg';
   import Metrics from './Metrics.svelte';
   import Icon from './Icon.svelte';
-  import {fmt,metricRange,minutes,when,type DetailResult} from './format.ts';
+  import type {DataMap} from '$lib/types.ts';
+  import {fmt,metricRange,minutes,when} from './format.ts';
 
-  export let detail: Extract<DetailResult,{action:'charge'}>;
+  export let detail: DataMap['charge'];
   $: charge=detail.charge;
   $: averagePower=charge.energy != null && charge.duration != null && charge.duration > 0
     ? charge.energy * 60 / charge.duration : null;

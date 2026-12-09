@@ -34,9 +34,9 @@ volumes:
 
 应用服务端直接访问使用者填写的 HTTP(S) 地址，支持 Grafana 子路径。如果应用与 Grafana 在同一 Docker 网络中，可在前端填写服务名，例如 `http://grafana:3000`。
 
-分享单次驾驶、一天或自选时间范围后，可把生成的链接直接发给访客。时间范围超过 48 小时时只保存绘制地图需要的位置数据。链接对应独立快照，请把它视为可访问所选轨迹的凭证。备份数据卷或存储桶中的 `shares/` 可保留已发布的分享；缓存位于 `cache/`。
+可在详情中分享单次驾驶、单次充电或日行程。公开链接和快照使用相同路径，分别为 `/s/<car_hash>/d/<drive_id>.json`、`/s/<car_hash>/c/<charge_id>.json` 和 `/s/<car_hash>/s/<yymmdd>.json`。`car_hash` 与车辆的 `cache/<car_hash>/` 目录名相同。日行程按所选日期的本地时区生成。分享链接可直接访问，知道或猜到地址的访客都可查看快照。可在分享弹框中撤销本机创建的链接。备份数据卷或存储桶中的 `s/` 可保留已发布的分享。缓存位于 `cache/`。
 
-服务端按实例和车辆保存 `updates.json`、`battery.json` 和 `charge.json`。`cache/` 下的 JSON 在写入时使用 gzip 压缩，读取时自动解压。首次读取历史记录，之后按游标增量更新。读取软件更新时也会刷新当前版本的使用时长和充电次数。
+服务端按实例和车辆保存 `updates.json`、`battery.json` 和 `charge.json`。`cache/` 下的 JSON 在写入时使用 gzip 压缩，读取时自动识别 gzip 和旧版普通 JSON。首次读取历史记录，之后按游标增量更新。读取软件更新时也会刷新当前版本的使用时长和充电次数。
 
 ## 使用 S3 或阿里云 OSS
 
@@ -52,7 +52,7 @@ volumes:
 
 AWS S3 按桶和区域定位服务。其他 S3 兼容服务可以额外设置 `S3_ENDPOINT`，例如 `http://minio:9000`。临时凭据可通过 `S3_SESSION_TOKEN` 传入。
 
-阿里云 OSS 使用 `STORAGE_DRIVER: oss`，例如杭州区域填写 `S3_REGION: cn-hangzhou`。应用会使用带桶名的虚拟主机地址，也可以通过 `S3_ENDPOINT` 指定完整的带桶名地址。更换后端时，请复制原有的 `shares/` 对象并保留相对路径，使现有链接继续可用。
+阿里云 OSS 使用 `STORAGE_DRIVER: oss`，例如杭州区域填写 `S3_REGION: cn-hangzhou`。应用会使用带桶名的虚拟主机地址，也可以通过 `S3_ENDPOINT` 指定完整的带桶名地址。更换后端时，请复制 `s/` 对象并保留相对路径，使已发布的链接继续可用。
 
 ## 部署到 Cloudflare Workers
 

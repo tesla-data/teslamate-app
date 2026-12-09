@@ -5,7 +5,7 @@ import { statistics } from './statistics.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
   batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveDetail, driveHistoryRows, driveRows,
-  millis, overview, positions, stateHistory, updateHistory
+  millis, overlap, overview, positions, stateHistory, updateHistory
 } from './queries.ts';
 
 const DAY = 86400000;
@@ -148,8 +148,8 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
       return query({ positions: positions(car, range, true) });
     }
     return query({
-      positions: positions(car, range, false), drives: driveRows(car, interval),
-      charges: chargeRows(car, interval), chargePoints: chargePoints(car, range)
+      positions: positions(car, range, false), drives: driveRows(car, overlap(range)),
+      charges: chargeRows(car, overlap(range)), chargePoints: chargePoints(car, range)
     });
   }
   if (action === 'stats') {

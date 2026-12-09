@@ -10,13 +10,13 @@ export interface Profile {
 }
 
 export type ShareParams =
-  | {kind: 'drive'; car: number; id: number}
-  | {kind: 'day' | 'range'; car: number; from: number; to: number};
+  | {kind: 'drive' | 'charge'; car: number; id: number}
+  | {kind: 'day'; car: number; from: number; to: number; timezone: string};
 
 type ResponseMap = {
   [A in DataAction]: Cached<DataMap[A]> & {action: A}
 } & { share: {action: 'share'; path: string}; revoke: {action: 'revoke'; ok: true} };
-type RequestParams<A> = A extends 'share' ? ShareParams : A extends 'revoke' ? {token: string} :
+type RequestParams<A> = A extends 'share' ? ShareParams : A extends 'revoke' ? {path: string} :
   A extends 'statsMonth' | 'statsMonthFootprint' ? DataParams & {refresh?:boolean} : DataParams;
 export type ViewAction = typeof nav[number][0];
 export type PageResult = ResponseMap[ViewAction];

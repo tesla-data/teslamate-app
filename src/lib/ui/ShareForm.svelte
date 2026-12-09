@@ -1,21 +1,26 @@
 <script lang="ts">
-  import {onDestroy,onMount} from 'svelte';
+  import {onDestroy} from 'svelte';
   import Icon from './Icon.svelte';
-  import {isObject,request,when,messageOf,type Profile} from './format.ts';
-  import type {Drive} from '$lib/types.ts';
-  export let connection: Profile;
-  export let car: number;
-  export let drive: Drive;
+  import {dayRange,isObject,request,when,messageOf,type Profile,type ShareParams} from './format.ts';
+  import {isSharePath} from '$lib/share-path.ts';
+  import type {Charge,Drive} from '$lib/types.ts';
+  type Target = {kind:'drive';drive:Drive} | {kind:'charge';charge:Charge} | {kind:'day';day:string;timezone:string};
+  let {connection,car,target}: {connection:Profile;car:number;target:Target} = $props();
+  const dialogId = $props.id();
   let dialog: HTMLDialogElement;
-  let busy = false, message = '', link = '', copied = false;
+  let busy = $state(false), message = $state(''), link = $state(''), copied = $state(false);
+  const title = $derived(target.kind==='charge' ? '分享充电' : target.kind==='day' ? '分享日行程' : '分享行程');
+  const label = $derived(target.kind==='charge' ? '单次充电' : target.kind==='day' ? target.day : '单次驾驶');
+  const description = $derived(target.kind==='charge' ? (target.charge.address || '充电') + ' · ' + when(target.charge.start) :
+    target.kind==='day' ? target.day : (target.drive.from || '起点') + ' → ' + (target.drive.to || '终点') + ' · ' + when(target.drive.start));
   type SavedShare = {path:string; time:number; label:string};
-  let created: SavedShare[] = [];
-  const historyKey = () => 'tm-shares-' + connection.id + '-' + car;
+  let created = $state<SavedShare[]>([]);
+  const historyKey = () => 'tm-shares-v2-' + connection.id + '-' + car;
   function readHistory() {
     try {
       const value: unknown = JSON.parse(localStorage.getItem(historyKey()) || '[]');
       created = Array.isArray(value) ? value.filter((s: unknown): s is SavedShare =>
-        isObject(s) && typeof s.path === 'string' && /^\/s\/[\w-]+$/.test(s.path) &&
+        isObject(s) && isSharePath(s.path) &&
         typeof s.label === 'string' && typeof s.time === 'number') : [];
     } catch {created=[];}
   }
@@ -23,18 +28,23 @@
     created = items;
     localStorage.setItem(historyKey(),JSON.stringify(items));
   }
-  onMount(readHistory);
+  function open() {
+    readHistory();
+    dialog.showModal();
+  }
   const controller = new AbortController();
   onDestroy(() => controller.abort());
   async function create() {
     if (busy || link) return;
     busy = true; message = ''; link = ''; copied = false;
     try {
-      const result = await request('share',connection,{car,kind:'drive',id:drive.id},controller.signal);
+      const params: ShareParams = target.kind==='day' ? {car,kind:'day',timezone:target.timezone,...dayRange(target.day,target.day)} :
+        {car,kind:target.kind,id:target.kind==='drive' ? target.drive.id : target.charge.id};
+      const result = await request('share',connection,params,controller.signal);
       if (controller.signal.aborted) return;
       link = new URL(result.path,window.location.origin).href;
       readHistory();
-      saveHistory([{path:result.path,time:Date.now(),label:'单次驾驶'},...created]);
+      saveHistory([{path:result.path,time:Date.now(),label},...created.filter(s=>s.path!==result.path)]);
     } catch (err) {if (!controller.signal.aborted) message = messageOf(err);} finally {busy = false;}
   }
   async function copy() {
@@ -45,27 +55,27 @@
     if (!confirm('撤销后，持有此链接的人将无法再查看这份行程。继续？')) return;
     busy=true;message='';
     try {
-      await request('revoke',connection,{token:path.slice(path.lastIndexOf('/')+1)},controller.signal);
+      await request('revoke',connection,{path},controller.signal);
       readHistory();saveHistory(created.filter(s=>s.path!==path));
       if (link===new URL(path,location.origin).href) link='';
     } catch(err){if (!controller.signal.aborted) message=messageOf(err)}
     finally {busy=false}
   }
 </script>
-<button class="tm-btn share-trigger" type="button" aria-haspopup="dialog" aria-controls="drive-share" on:click={()=>dialog.showModal()}><Icon name="share" size={16}/>分享行程</button>
-<dialog id="drive-share" aria-labelledby="drive-share-title" bind:this={dialog}>
+<button class="tm-btn share-trigger" type="button" aria-haspopup="dialog" aria-controls={dialogId} onclick={open}><Icon name="share" size={16}/>{title}</button>
+<dialog id={dialogId} aria-labelledby={dialogId+'-title'} bind:this={dialog}>
   <header class="share-heading">
-    <h2 id="drive-share-title">分享行程</h2>
-    <button class="tm-icon-button" type="button" aria-label="关闭分享" on:click={()=>dialog.close()}><Icon name="close" size={19}/></button>
+    <h2 id={dialogId+'-title'}>{title}</h2>
+    <button class="tm-icon-button" type="button" aria-label="关闭分享" onclick={()=>dialog.close()}><Icon name="close" size={19}/></button>
   </header>
-  <p class="tm-msg">{drive.from || '起点'} → {drive.to || '终点'} · {when(drive.start)}</p>
+  <p class="tm-msg">{description}</p>
   {#if !link}
-    <button class="tm-btn primary" type="button" disabled={busy} on:click={create}><Icon name="share" size={15}/>{busy?'生成中…':'分享'}</button>
+    <button class="tm-btn primary" type="button" disabled={busy} onclick={create}><Icon name="share" size={15}/>{busy?'生成中…':'分享'}</button>
   {/if}
   {#if message}<p class="tm-msg error" role="status">{message}</p>{/if}
-  {#if link}<div class="tm-form"><input class="tm-share-url" aria-label="分享链接" readonly value={link} on:focus={e=>e.currentTarget.select()}/><div class="tm-actions"><button class="tm-btn" on:click={copy}>{copied ? '已复制' : '复制链接'}</button><a class="tm-link" href={link} target="_blank" rel="noreferrer">打开分享页 ↗</a></div></div>{/if}
+  {#if link}<div class="tm-form"><input class="tm-share-url" aria-label="分享链接" readonly value={link} onfocus={e=>e.currentTarget.select()}/><div class="tm-actions"><button class="tm-btn" onclick={copy}>{copied ? '已复制' : '复制链接'}</button><a class="tm-link" href={link} target="_blank" rel="noreferrer">打开分享页 ↗</a></div></div>{/if}
   {#if created.length}<details><summary>本机创建的分享（{created.length}）</summary>
-    {#each created as s}<div class="tm-record"><a class="tm-link" href={s.path} target="_blank" rel="noreferrer">{s.label}<small>{when(s.time)}</small></a><button class="tm-btn" disabled={busy} on:click={()=>revoke(s.path)}>撤销</button></div>{/each}
+    {#each created as s (s.path)}<div class="tm-record"><a class="tm-link" href={s.path} target="_blank" rel="noreferrer">{s.label}<small>{when(s.time)}</small></a><button class="tm-btn" disabled={busy} onclick={()=>revoke(s.path)}>撤销</button></div>{/each}
   </details>{/if}
 </dialog>
 

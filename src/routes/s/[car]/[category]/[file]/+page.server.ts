@@ -5,7 +5,8 @@ import { readShare } from '$lib/server/service.ts';
 
 export const load = (async ({params,setHeaders}) => {
   setHeaders({'cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow'});
-  const trip = await readShare(params.token, await getStore());
-  if (!trip) error(404,'此分享链接不存在');
-  return {trip};
+  const {car,category,file} = params;
+  const snapshot = await readShare('/s/' + car + '/' + category + '/' + file, await getStore());
+  if (!snapshot) error(404,'此分享链接不存在');
+  return {snapshot};
 }) satisfies PageServerLoad;

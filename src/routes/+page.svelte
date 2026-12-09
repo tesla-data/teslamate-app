@@ -280,7 +280,9 @@
     <div class="tm-content" class:drive-selected={driveSelected}>
       <div class="tm-heading" bind:this={pageHeading}><h1>{title}</h1>
       {#if view==='drives' && connection && car!==null && detail?.action==='drive' && detail.drive.id===id}
-        {#key detail.drive.id}<ShareForm {connection} {car} drive={detail.drive}/>{/key}
+        {#key [connection.id,car,detail.drive.id].join('/')}
+          <ShareForm {connection} {car} target={{kind:'drive',drive:detail.drive}}/>
+        {/key}
       {/if}</div>
       {#if connectionError}<div class="tm-panel" role="alert"><p class="tm-msg error">{connectionError}</p></div>{/if}
       {#if error}<div class="tm-panel" role="alert"><p class="tm-msg error">{data?.action==='overview' ? '刷新失败，当前显示上次获取的数据。' : ''}{error}</p>{#if !isSettings}<button class="tm-btn" on:click={refresh}>重试</button>{/if}</div>{/if}
@@ -312,7 +314,15 @@
             {#if recentChargeCache?.stale}<p class="tm-msg" role="status">上游暂时不可用，当前显示 {updatedAt(recentChargeCache.savedAt)} 保存的充电记录。</p>{/if}
             {#if records}
               {#key records.action==='charges' ? chargeRange : records.action}
-                <Records data={records} mapCharges={matchingCharges?.charges ?? []} {recentCharges} {hideShortDrives} {recordKind} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}/>
+                <Records data={records} mapCharges={matchingCharges?.charges ?? []} {recentCharges} {hideShortDrives} {recordKind} {detail} {detailBusy} {detailError} {id} {pageHeading} {selectRecord} {loadingMore} {loadMoreError} {loadMoreRecords} retryDetail={loadDetail}>
+                  {#snippet chargeShare()}
+                    {#if connection && car!==null && detail?.action==='charge' && detail.charge.id===id}
+                      {#key [connection.id,car,id].join('/')}
+                        <ShareForm {connection} {car} target={{kind:'charge',charge:detail.charge}}/>
+                      {/key}
+                    {/if}
+                  {/snippet}
+                </Records>
               {/key}
             {:else if data.action!=='drives' && data.action!=='charges'}
               <Dashboard {data} {vehicle} {showFullVin}

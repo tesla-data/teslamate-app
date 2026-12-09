@@ -14,6 +14,8 @@ export async function encodeJson(key: string, value: unknown) {
 }
 
 export async function decodeJson<T>(key: string, bytes: Uint8Array): Promise<T> {
-  const data = storageEncoding(key) ? await decompress(bytes) : bytes;
+  // Cache files created before compression was enabled still contain plain JSON.
+  const compressed = storageEncoding(key) && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const data = compressed ? await decompress(bytes) : bytes;
   return JSON.parse(new TextDecoder().decode(data)) as T;
 }

@@ -151,20 +151,46 @@ test('unfinished months and partial intervals bypass the persistent footprint ca
   expect(ctx.calls).toEqual(['statsMonthFootprint','statsMonthFootprint']);
   expect(ctx.files.size).toBe(0);
 });
-test('exactly 48h includes detail; longer shares persist only public map points', async () => {
+test('drive, charge and local-day shares use matching public and storage paths', async () => {
   const ctx = fixture();
-  for (const extra of [0, 1]) {
-    const res = await handleAction('share', {...base, kind:'range', to:1+172800000+extra}, ctx);
-    const data = await readShare(res.path.split('/').pop()!, ctx.store);
-    if (!data) throw new Error('Missing share');
-    expect(ctx.calls.at(-1)).toBe(extra ? 'positions' : 'trip');
-    expect(data.kind).toBe(extra ? 'map' : 'range');
-    if (extra) {
-      expect(data.positions).toEqual([{time:10,lat:1,lon:2}]);
-      expect('drives' in data).toBe(false);
-    }
-    expect(JSON.stringify(data)).not.toContain(base.key);
+  const service = {...ctx, query: (async action => {
+    if (action === 'drive') return {drive:{id:42},positions:[]};
+    if (action === 'charge') return {charge:{id:23},points:[]};
+    return {positions:[],drives:[],charges:[],chargePoints:[]};
+  }) as ServiceContext['query']};
+  const from = Date.parse('2026-11-01T00:00:00-04:00');
+  const to = Date.parse('2026-11-02T00:00:00-05:00');
+  const hash = '4de5476ea2615c7beb8dc48f22e4b14b';
+  await handleAction('charges',base,ctx);
+  expect(ctx.files.has('cache/' + hash + '/charge.json')).toBe(true);
+  const cases = [
+    [{kind:'drive',id:42}, '/d/42.json', {kind:'drive',drive:{id:42}}],
+    [{kind:'charge',id:23}, '/c/23.json', {kind:'charge',charge:{id:23},points:[]}],
+    [{kind:'day',from,to,timezone:'America/New_York'}, '/s/261101.json', {kind:'day',day:'2026-11-01',from,to}]
+  ] as const;
+  for (const [params,suffix,snapshot] of cases) {
+    const path = '/s/' + hash + suffix;
+    expect(await handleAction('share',{...base,...params},service)).toEqual({path});
+    expect(ctx.files.has(path.slice(1))).toBe(true);
+    expect(await readShare(path,ctx.store)).toMatchObject(snapshot);
+    expect(await handleAction('share',{...base,...params,url:'https://another.example'},service))
+      .toEqual({path:'/s/f981a8fb7eecafec888b3a6d6cb897c4' + suffix});
+    await expect(handleAction('share',{...base,...params,key:'another'},service))
+      .rejects.toMatchObject({status:409});
+    await expect(handleAction('revoke',{...base,path,key:'another'},service)).rejects.toMatchObject({status:404});
+    await handleAction('revoke',{...base,path},service);
+    expect(await readShare(path,ctx.store)).toBeNull();
   }
+});
+
+test('day shares use the local date and reject partial days', async () => {
+  const ctx = fixture();
+  const from = Date.parse('2026-12-08T00:00:00+08:00');
+  const to = Date.parse('2026-12-09T00:00:00+08:00');
+  const day = {...base,kind:'day',from,to,timezone:'Asia/Shanghai'};
+  await expect(handleAction('share',{...day,from:from+1},ctx)).rejects.toMatchObject({status:400});
+  await expect(handleAction('share',{...day,to:to+86400000},ctx)).rejects.toMatchObject({status:400});
+  expect(await handleAction('share',day,ctx)).toEqual({path:'/s/4de5476ea2615c7beb8dc48f22e4b14b/s/261208.json'});
 });
 test('update history uses one persistent file per instance and vehicle', async () => {
   const ctx = fixture();

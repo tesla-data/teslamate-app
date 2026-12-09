@@ -1,17 +1,13 @@
 import { latLngToCell } from 'h3-js';
 import type { GrafanaSource, Point } from '../types.ts';
 import { connectGrafana, DataError, type GrafanaRow } from './grafana.ts';
-import { between, chargeRows, dateAt, driveRows, micros } from './queries.ts';
+import { between, chargeRows, dateAt, driveRows, micros, overlap } from './queries.ts';
 import { projections, type RowMap } from './rows.ts';
 
 type Range = {from:number; to:number};
 type Cursor = {micros:number; id:number};
 const PAGE_SIZE = 8192;
 const FOOTPRINT_BUCKET_SECONDS = 20;
-
-function overlap({from, to}: Range) {
-  return `end_date >= ${dateAt(from)} AND start_date < ${dateAt(to)}`;
-}
 
 function periodRows(car: number, zone: string, range: Range, grain: 'day' | 'month') {
   const bucket = (date: string) => `date_trunc('${grain}', (${date} AT TIME ZONE 'UTC') AT TIME ZONE '${zone}')`;

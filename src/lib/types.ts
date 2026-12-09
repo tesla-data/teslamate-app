@@ -100,14 +100,11 @@ export interface TripData {
   drives?: Drive[];
   charges?: Charge[];
   chargePoints?: ChargePoint[];
-  kind?: 'drive' | 'day' | 'range' | 'map';
-  from?: number;
-  to?: number;
 }
-export type TripSnapshot =
-  | { kind: 'drive'; drive: DriveDetail; positions: Point[] }
-  | { kind: 'day' | 'range'; from: number; to: number; positions: Point[]; drives: Drive[]; charges: Charge[]; chargePoints: ChargePoint[] }
-  | { kind: 'map'; from: number; to: number; positions: Pick<Point, 'time' | 'lat' | 'lon' | 'driveId'>[] };
+export type ShareSnapshot =
+  | ({ kind: 'drive' } & DataMap['drive'])
+  | ({ kind: 'charge' } & DataMap['charge'])
+  | { kind: 'day'; day: string; from: number; to: number; positions: Point[]; drives: Drive[]; charges: Charge[]; chargePoints: ChargePoint[] };
 
 export interface VehicleStateInterval { state: string; start: number; end: number }
 export interface VehicleStateHistory { from: number; to: number; intervals: VehicleStateInterval[] }

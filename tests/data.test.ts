@@ -192,6 +192,9 @@ test('exactly two days includes detailed series and one millisecond longer fetch
   const trip = await queryData('trip', params, full.source);
   assert.deepEqual(Object.keys(trip).sort(), ['chargePoints', 'charges', 'drives', 'positions']);
   assert.match(full.requests.find(q=>q.refId==='positions')!.rawSql, /AND p\.ideal_battery_range_km IS NOT NULL/i);
+  for (const refId of ['drives','charges']) {
+    assert.match(full.requests.find(q=>q.refId===refId)!.rawSql, /end_date >= .* AND start_date < /i);
+  }
   const longer = fixture();
   await queryData('trip', {...params, to: params.to + 1}, longer.source);
   assert.deepEqual(longer.requests.map(q => q.refId), ['positions']);

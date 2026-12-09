@@ -8,6 +8,8 @@ export const micros = (field: string) => `(extract(epoch from ${field}) * 100000
 export const dateAt = (ms: number) => `(to_timestamp(${ms} / 1000.0) AT TIME ZONE 'UTC')`;
 export const between = (field: string, from: number, to: number) =>
   `${field} >= ${dateAt(from)} AND ${field} < ${dateAt(to)}`;
+export const overlap = ({from,to}: Interval) =>
+  `end_date >= ${dateAt(from)} AND start_date < ${dateAt(to)}`;
 
 export function driveRows(car: number, condition: string, paging = '', extraColumns = '', extraJoins = '') {
   // Limit the driving rows before looking up labels, leave positions out of the list query.

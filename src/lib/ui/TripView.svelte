@@ -14,12 +14,11 @@
   $: if (previous !== data) {previous = data; leg = 'all';}
   $: drives = data.drive ? [data.drive] : data.drives || [];
   $: charges = data.charges || [];
-  $: mapOnly = data.kind === 'map';
   $: active = drives.find(d => 'd' + d.id === leg);
   $: charge = charges.find(c => 'c' + c.id === leg);
   $: positions = active ? (data.positions || []).filter(p => p.driveId === active.id || (p.time >= active.start && p.time <= active.end)) : (data.positions || []);
   $: driveId = active?.id ?? data.drive?.id;
-  $: chartPoints = mapOnly || charge ? [] : driveElevationPoints(driveChartPoints(positions, driveId), driveId);
+  $: chartPoints = charge ? [] : driveElevationPoints(driveChartPoints(positions, driveId), driveId);
   $: chargePoints = (data.chargePoints || []).filter(p => p.chargeId === charge?.id);
   const driveSeries = [{key:'speed',label:'速度',unit:'km/h'},{key:'soc',label:'电量',unit:'%'}] as const;
   const drivePower = {key:'power',label:'功率',unit:'kW',area:'signed'} as const;
@@ -39,7 +38,7 @@
   }
 </script>
 <div class="tm-stack">
-  {#if !mapOnly && data.drive}
+  {#if data.drive}
     {@const drive = data.drive}
     {@const startTemperature = positions[0]?.temperature}
     {@const endTemperature = positions.at(-1)?.temperature}
@@ -63,7 +62,7 @@
         {#if typeof odometer !== 'string'}<span>{odometer.start.replace(/km$/, '')} - {odometer.end}</span>{/if}
       </p>
     </section>
-  {:else if !mapOnly && drives.length}
+  {:else if drives.length}
     <section class="tm-panel">
       <h2>行程摘要</h2>
       <Metrics items={[
@@ -73,7 +72,7 @@
       ]}/>
     </section>
   {/if}
-  {#if !mapOnly && !data.drive && (drives.length || charges.length)}
+  {#if !data.drive && (drives.length || charges.length)}
     <section class="tm-panel"><div class="tm-form"><label>查看行程片段
       <select bind:value={leg}><option value="all">全部行程</option>
         {#each drives as d}<option value={'d'+d.id}>{when(d.start)} · {d.from || '起点'} → {d.to || '终点'}</option>{/each}
@@ -84,8 +83,8 @@
     </section>
   {/if}
   {#if !charge}
-    <section class="tm-panel"><h2>行驶轨迹</h2>{#if positions.length}<TrackMap {positions} highlight={mapOnly ? undefined : focusedSample}/>{:else}<div class="tm-empty">这个时段没有位置记录</div>{/if}</section>
-    {#if !mapOnly && positions.length}
+    <section class="tm-panel"><h2>行驶轨迹</h2>{#if positions.length}<TrackMap {positions} highlight={focusedSample}/>{:else}<div class="tm-empty">这个时段没有位置记录</div>{/if}</section>
+    {#if positions.length}
       <section class="tm-panel">
         <h2>驾驶曲线</h2>
         <Chart points={chartPoints} series={driveSeries} lowerSeries={drivePower}

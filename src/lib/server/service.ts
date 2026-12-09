@@ -3,8 +3,9 @@ import { historicalBatteryEstimates, summarizeBattery, type BatterySession, type
 import { compareSessions, type SessionCursor } from './session-cursor.ts';
 import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
+import { isSharePath } from '../share-path.ts';
 
-import type { Cached, DataAction, DataMap, DataParams, GrafanaSource, TripSnapshot } from '../types.ts';
+import type { Cached, DataAction, DataMap, DataParams, GrafanaSource, ShareSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
 import type { queryData } from './data.ts';
 import type { UpdateCursor } from './queries.ts';
@@ -16,7 +17,7 @@ export interface ServiceContext {
 }
 
 type Body = Record<string, unknown>;
-type ShareRecord = { owner: string; data: TripSnapshot };
+type ShareRecord = { owner: string; data: ShareSnapshot };
 type HistoryCache<T, Cursor = SessionCursor> = {credential: string; cursor?: Cursor; value: T; savedAt: number};
 type BatteryCache = HistoryCache<DataMap['battery']> & {sessions: BatterySession[]};
 type BatteryRefresh = {cache: BatteryCache} | {cache: BatteryCache | null; error: unknown};
@@ -56,8 +57,12 @@ function isPublicAction(action: string): action is PublicAction {
   return publicActions.has(action);
 }
 
+function cacheVehicleHash(connection: GrafanaSource, car: number | undefined) {
+  return createHash('md5').update(connection.url + car).digest('hex');
+}
+
 function cacheDirectory(connection: GrafanaSource, car: number | undefined) {
-  return 'cache/' + createHash('md5').update(connection.url + car).digest('hex');
+  return 'cache/' + cacheVehicleHash(connection, car);
 }
 
 async function coalesced<T>(key: string, load: () => Promise<T>): Promise<T> {
@@ -269,14 +274,15 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   const connection = {url: body.url.trim().replace(/\/+$/, ''), key: body.key.trim(), fetch: ctx.fetch};
   const owner = () => digest(['share-owner', connection.url, connection.key]);
   if (action === 'revoke') {
-    const path = shareKey(body.token);
-    const entry = path && await ctx.store.get<ShareRecord>(path);
-    if (!path || !entry || entry.owner !== await owner()) throw fail(404,'分享链接不存在');
-    await ctx.store.delete(path);
+    if (!isSharePath(body.path)) throw fail(404,'分享链接不存在');
+    const key = body.path.slice(1);
+    const entry = await ctx.store.get<ShareRecord>(key);
+    if (!entry || entry.owner !== await owner()) throw fail(404,'分享链接不存在');
+    await ctx.store.delete(key);
     return {ok:true};
   }
   const params = paramsFor(action === 'charges' ? {car:body.car} : body);
-  if ((action.startsWith('stats') || action === 'drives') && body.timezone != null) {
+  if ((action.startsWith('stats') || action === 'drives' || action === 'share') && body.timezone != null) {
     if (typeof body.timezone !== 'string') throw fail(400,'统计时区无效');
     try { params.timezone = new Intl.DateTimeFormat('en',{timeZone:body.timezone}).resolvedOptions().timeZone; }
     catch { throw fail(400,'统计时区无效'); }
@@ -311,30 +317,38 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   if (action !== 'share') return ctx.query(action, params, connection);
 
   const {kind} = body;
-  let data: TripSnapshot;
-  if (kind === 'drive' && params.id) {
-    data = { ...await ctx.query('drive', {car: params.car, id: params.id}, connection), kind };
-  } else if ((kind === 'day' || kind === 'range') && params.from != null && params.to != null) {
-    if (params.to - params.from > 48 * HOUR) {
-      const {positions} = await ctx.query('positions', params, connection);
-      data = {kind:'map', from:params.from, to:params.to,
-        positions: positions.map(({time,lat,lon,driveId}) => ({time,lat,lon,...(driveId != null ? {driveId} : {})}))};
-    } else {
-      const {positions, drives, charges, chargePoints} = await ctx.query('trip', params, connection);
-      if (!drives || !charges || !chargePoints) throw fail(502, '行程快照缺少明细');
-      data = {kind, from:params.from, to:params.to, positions, drives, charges, chargePoints};
-    }
+  const {car,id,from,to,timezone} = params;
+  const directory = 's/' + cacheVehicleHash(connection, car);
+  let key: string;
+  let data: ShareSnapshot;
+  if (kind === 'drive' && id) {
+    key = directory + '/d/' + id + '.json';
+    data = {...await ctx.query('drive', {car,id}, connection), kind};
+  } else if (kind === 'charge' && id) {
+    key = directory + '/c/' + id + '.json';
+    data = {...await ctx.query('charge', {car,id}, connection), kind};
+  } else if (kind === 'day' && from != null && to != null) {
+    const day = sharedDay(from,to,timezone);
+    key = directory + '/s/' + day.slice(2).replaceAll('-','') + '.json';
+    const {positions, drives, charges, chargePoints} = await ctx.query('trip', {car,from,to,timezone}, connection);
+    if (!drives || !charges || !chargePoints) throw fail(502, '行程快照缺少明细');
+    data = {kind:'day',day,from,to,positions,drives,charges,chargePoints};
   } else throw fail(400, '分享范围无效');
-  const token = crypto.randomUUID();
-  await ctx.store.put<ShareRecord>('shares/v1/' + token, {owner:await owner(),data});
-  return {path:'/s/' + token};
+  const identity = await owner();
+  const entry = await ctx.store.get<ShareRecord>(key);
+  if (entry && entry.owner !== identity) throw fail(409,'此分享地址已被其他连接使用');
+  await ctx.store.put<ShareRecord>(key, {owner:identity,data});
+  return {path:'/' + key};
 }
 
-function shareKey(token: unknown) {
-  return typeof token === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token) ? 'shares/v1/' + token : null;
+function sharedDay(from: number, to: number, timeZone = 'UTC') {
+  const calendar = new Intl.DateTimeFormat('sv-SE',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
+  const day = calendar.format(from);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || calendar.format(from-1) === day ||
+      calendar.format(to-1) !== day || calendar.format(to) === day) throw fail(400,'请选择完整的一天');
+  return day;
 }
 
-export async function readShare(token: string, store: Store): Promise<TripSnapshot | null> {
-  const key = shareKey(token);
-  return key ? (await store.get<ShareRecord>(key))?.data ?? null : null;
+export async function readShare(path: string, store: Store): Promise<ShareSnapshot | null> {
+  return isSharePath(path) ? (await store.get<ShareRecord>(path.slice(1)))?.data ?? null : null;
 }
