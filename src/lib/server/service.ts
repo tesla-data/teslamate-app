@@ -319,28 +319,40 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   const {kind} = body;
   const {car,id,from,to,timezone} = params;
   const directory = 's/' + cacheVehicleHash(connection, car);
+  const identity = await owner();
   let key: string;
-  let data: ShareSnapshot;
-  if (kind === 'drive' && id) {
-    key = directory + '/d/' + id + '.json';
-    data = {...await ctx.query('drive', {car,id}, connection), kind};
-  } else if (kind === 'charge' && id) {
-    key = directory + '/c/' + id + '.json';
-    data = {...await ctx.query('charge', {car,id}, connection), kind};
+  let load: () => Promise<ShareSnapshot>;
+  if ((kind === 'drive' || kind === 'charge') && id) {
+    key = recordShareKey(directory,kind,id);
+    load = () => querySharedRecord(kind,{car,id},ctx,connection);
   } else if (kind === 'day' && from != null && to != null) {
     const day = sharedDay(from,to,timezone);
     key = directory + '/s/' + day.slice(2).replaceAll('-','') + '.json';
-    data = await daySnapshot(day,{car,from,to,timezone},ctx,connection);
+    load = () => daySnapshot(day,{car,from,to,timezone},ctx,connection,directory,identity);
   } else throw fail(400, '分享范围无效');
-  const identity = await owner();
   const entry = await ctx.store.get<ShareRecord>(key);
   if (entry && entry.owner !== identity) throw fail(409,'此分享地址已被其他连接使用');
-  await ctx.store.put<ShareRecord>(key, {owner:identity,data});
+  if (!entry || kind==='day') {
+    const data = await load();
+    const current = await ctx.store.get<ShareRecord>(key);
+    if (current && current.owner !== identity) throw fail(409,'此分享地址已被其他连接使用');
+    if (!current || kind==='day') await ctx.store.put<ShareRecord>(key,{owner:identity,data});
+  }
   return {path:'/' + key};
 }
 
+function recordShareKey(directory: string, kind: SharedRecord['kind'], id: number) {
+  return directory + '/' + kind[0] + '/' + id + '.json';
+}
+
+async function querySharedRecord(kind: SharedRecord['kind'], params: DataParams, ctx: ServiceContext,
+  connection: GrafanaSource): Promise<SharedRecord> {
+  return kind==='drive' ? {kind,...await ctx.query('drive',params,connection)} :
+    {kind,...await ctx.query('charge',params,connection)};
+}
+
 async function daySnapshot(day: string, params: DataParams & {from:number;to:number},
-  ctx: ServiceContext, connection: GrafanaSource): Promise<DayShareSnapshot> {
+  ctx: ServiceContext, connection: GrafanaSource, directory: string, identity: string): Promise<DayShareSnapshot> {
   const [daily,{days}] = await Promise.all([
     ctx.query('statsDay',params,connection),
     ctx.query('statsMonthDays',params,connection)
@@ -354,10 +366,9 @@ async function daySnapshot(day: string, params: DataParams & {from:number;to:num
   const batchSize = 4;
   for (let start=0; start<targets.length; start+=batchSize) {
     await Promise.all(targets.slice(start,start+batchSize).map(async ({kind,id})=>{
-      const paramsForRecord = {car:params.car,id};
-      records[kind+'-'+id] = kind==='drive' ?
-        {kind,...await ctx.query('drive',paramsForRecord,connection)} :
-        {kind,...await ctx.query('charge',paramsForRecord,connection)};
+      const existing = await ctx.store.get<ShareRecord>(recordShareKey(directory,kind,id));
+      records[kind+'-'+id] = existing?.owner===identity && existing.data.kind===kind ? existing.data :
+        await querySharedRecord(kind,{car:params.car,id},ctx,connection);
     }));
   }
   const {from,to} = params;

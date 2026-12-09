@@ -194,6 +194,36 @@ test('day shares use the local date and reject partial days', async () => {
   expect(await handleAction('share',day,ctx)).toEqual({path:'/s/4de5476ea2615c7beb8dc48f22e4b14b/s/261208.json'});
 });
 
+test('repeated record shares and day shares reuse existing record files', async () => {
+  const ctx = fixture();
+  const from = Date.UTC(2026,11,8), to = from + 86400000;
+  const drive = {id:42,start:from,end:from+1000};
+  const charge = {id:42,start:from+2000,end:from+3000};
+  let offline = false;
+  const service = {...ctx,query:(async action => {
+    if (action === 'statsDay') return {positions:[],drives:[drive],charges:[charge],markers:[]};
+    if (action === 'statsMonthDays') return {days:[]};
+    if (offline) throw new Error('Existing record should not be queried');
+    if (action === 'drive') return {drive,positions:[]};
+    return {charge,points:[]};
+  }) as ServiceContext['query']};
+  const published = [];
+  for (const kind of ['drive','charge']) {
+    published.push(await handleAction('share',{...base,kind,id:42},service));
+  }
+  const saved = new Map(ctx.files);
+  offline = true;
+  for (const [index,kind] of ['drive','charge'].entries()) {
+    expect(await handleAction('share',{...base,kind,id:42},service)).toEqual(published[index]);
+  }
+  expect(ctx.files).toEqual(saved);
+  const {path} = await handleAction('share',{...base,kind:'day',from,to,timezone:'UTC'},service);
+  expect(await readShare(path,ctx.store)).toMatchObject({records:{
+    'drive-42':{kind:'drive',drive},'charge-42':{kind:'charge',charge}
+  }});
+  for (const [key,value] of saved) expect(ctx.files.get(key)).toBe(value);
+});
+
 test('a day share publishes its timeline, markers and complete drive and charge details together', async () => {
   const ctx = fixture();
   const from = Date.UTC(2026,11,8), to = from + 86400000;
