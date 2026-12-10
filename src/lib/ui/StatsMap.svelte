@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import type { FootprintCell, Point, StatMarker } from '../types.ts';
   import type { createStatsMap, Selection } from './stats-map.ts';
-  import { modes, when } from './format.ts';
+  import { when } from './format.ts';
   import chargePin from './charge-pin.svg';
 
   export let cells: FootprintCell[] = [];
@@ -85,12 +85,12 @@
 </div>
 {#if hasLocations}
   <div class="legend" aria-label="地图图例">
-    {#if cells.length}<span><i class="hex"></i>行驶足迹</span>{/if}
+    {#if cells.length}<span><i class="hex"></i>足迹</span>{/if}
     {#if positions.length}<span><i class="route"></i>行驶轨迹</span>{/if}
     {#each ['start', 'end'] as kind}
       {#if markers.some(marker => marker.kind === kind)}<span><i class={'dot ' + kind}></i>{kinds[kind as StatMarker['kind']]}</span>{/if}
     {/each}
-    {#each chargeModes as mode}<span><img src={chargePin} class:ac={mode === 'ac'} alt=""/>{mode === 'unknown' ? '充电' : modes[mode] + '充电'}</span>{/each}
+    {#each chargeModes as mode}<span><img src={chargePin} class:ac={mode === 'ac'} alt=""/>{mode === 'unknown' ? '充电' : mode.toUpperCase()}</span>{/each}
   </div>
 {/if}
 
