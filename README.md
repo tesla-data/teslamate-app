@@ -38,6 +38,16 @@ volumes:
 
 服务端按实例和车辆保存 `updates.json`、`battery.json` 和 `charge.json`。`cache/` 下的 JSON 在写入时使用 gzip 压缩，读取时自动识别 gzip 和旧版普通 JSON。首次读取历史记录，之后按游标增量更新。读取软件更新时也会刷新当前版本的使用时长和充电次数。
 
+### 查询性能索引
+
+针对 TeslaMate v4.5.0，可在 TeslaMate 的 PostgreSQL 数据库中安装[查询索引](sql/teslamate-indexes.sql)，加速首页状态、行程列表、轨迹、充电类型和电池历史查询。使用表所有者账号从项目根目录执行以下命令，将连接串环境变量指向 TeslaMate 数据库。
+
+```sh
+psql "$TESLAMATE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f sql/teslamate-indexes.sql
+```
+
+脚本使用 `CREATE INDEX CONCURRENTLY`，请在自动提交模式下执行。大表首次建索引会占用磁盘和 I/O，可安排在低负载时段。正常完成后可重复执行。若建索引中断，先在 psql 中用 `\d 表名` 检查对应的 `tm_app_` 索引，删除标记为 `INVALID` 的索引后再重试。应用本身只需 Grafana 的读取权限。
+
 ## 使用 S3 或阿里云 OSS
 
 在上面的 Compose 服务中，将下列项目加到已有的 `environment` 下。为私有存储桶准备允许读、写、删除对象的凭据，并通过部署环境或 Compose 的 `.env` 提供值。

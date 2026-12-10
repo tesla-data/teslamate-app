@@ -218,6 +218,7 @@ test('driving history returns twenty records, a precise cursor and full-day tota
   assert.deepEqual(result.drives.map(({day, dayDistance, dayWhPerKm}) => [day, dayDistance, dayWhPerKm]),
     Array.from({length: 20}, () => ['2023-11-15', 58.2, 142.5]));
   assert.match(requests[0].rawSql, /LIMIT 21/);
+  assert.match(requests[0].rawSql, /days AS MATERIALIZED/);
   assert.equal(result.drives[0].dayAverageOutsideTemperature, 3.5);
   assert.doesNotMatch(requests[0].rawSql, /\bpositions\b/i);
   assert.match(requests[0].rawSql, /avg\(outside_temp_avg\)/i);
@@ -239,7 +240,7 @@ test('charging history queries completed records by their exact ending time and 
   assert.equal(data.chargeDelta.length, 51);
   assert.equal(data.chargeDelta[0].lat, 31.2);
   assert.equal(data.chargeDelta[0].lon, 121.5);
-  assert.match(requests[0].rawSql, /LEFT JOIN positions p ON p.id = cp.position_id/);
+  assert.match(requests[0].rawSql, /FROM positions WHERE id = cp\.position_id LIMIT 1/);
   assert.match(requests[0].rawSql, /car_id = 1 AND end_date IS NOT NULL/);
   assert.doesNotMatch(requests[0].rawSql, /OFFSET|\(end_date, id\) >/);
   await queryData('chargeDelta', {car: 1, from: 2000001, id: 51}, source);

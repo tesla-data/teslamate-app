@@ -41,11 +41,12 @@ export function driveDetail(car: number, id: number) {
 }
 
 export function driveHistoryRows(car: number, condition: string, paging: string, zone: string) {
+  // Each local day's totals are shared by every drive on the page for that day.
   return `WITH recent AS (
     ${driveRows(car, condition, paging, ', d.start_date, ' + micros('d.start_date') + ' AS "startMicros"')}
   ), dated AS (
     SELECT recent.*, ((start_date AT TIME ZONE 'UTC') AT TIME ZONE '${zone}')::date AS local_day FROM recent
-  ), days AS (
+  ), days AS MATERIALIZED (
     SELECT day.local_day, totals.distance, totals.wh_per_km, totals.average_temperature
     FROM (SELECT DISTINCT local_day FROM dated) day
     CROSS JOIN LATERAL (
@@ -85,7 +86,7 @@ export function chargerMode(sessionId: 'cp.id' | 's.id' = 'cp.id') {
                 WHEN c.charger_phases = 0 AND c.charger_power > 0 THEN 'dc' END AS mode
     FROM charges c WHERE c.charging_process_id = ${sessionId}
       AND c.charger_power > 0 AND (c.fast_charger_present IS NOT NULL OR c.charger_phases IS NOT NULL)
-    ORDER BY c.date LIMIT 1
+    ORDER BY c.date, c.id LIMIT 1
   ) charger ON true`;
 }
 
@@ -115,8 +116,10 @@ const afterSession = (cursor: SessionCursor) =>
 export interface UpdateCursor {startMicros: number; id: number}
 
 export function chargeHistory(car: number, cursor?: SessionCursor) {
+  // Fetch one coordinate pair by PK per session, including on a full history refresh.
   return chargeRows(car, cursor ? afterSession(cursor) : 'true',
-    `, ${micros('cp.end_date')} AS "endMicros", ${chargeCoordinates}`, chargePosition);
+    `, ${micros('cp.end_date')} AS "endMicros", ${chargeCoordinates}`,
+    'LEFT JOIN LATERAL (SELECT latitude, longitude FROM positions WHERE id = cp.position_id LIMIT 1) p ON true');
 }
 
 export function positions(car: number, selection: Interval, mapOnly: boolean): string;
@@ -174,21 +177,18 @@ export function chargePoints(car: number, selection: Selection) {
 export function batterySessions(car: number, cursor?: SessionCursor, before?: number) {
   const boundary = cursor ? `AND ${afterSession(cursor)}` : '';
   const cutoff = before === undefined ? '' : `AND end_date < ${dateAt(before)}`;
-  return `WITH sessions AS (
-    SELECT * FROM charging_processes
-    WHERE car_id = ${car} AND end_date IS NOT NULL AND charge_energy_added > 0 ${boundary} ${cutoff}
-  ), readings AS (
-    SELECT c.charging_process_id, c.rated_battery_range_km, c.usable_battery_level,
-      row_number() over (partition by c.charging_process_id order by c.date DESC, c.id DESC) AS sample_rank
-    FROM sessions JOIN charges c ON c.charging_process_id = sessions.id
-    WHERE c.usable_battery_level > 0 AND c.rated_battery_range_km > 0
-  ) SELECT s.id, ${micros('s.end_date')} AS "endMicros",
+  return `SELECT s.id, ${micros('s.end_date')} AS "endMicros",
     ${millis("date_trunc('day',s.end_date)")} AS time, s.charge_energy_added AS energy,
     CASE WHEN s.duration_min > 10 AND s.end_battery_level <= 95 THEN
       round((s.charge_energy_added / nullif(s.end_rated_range_km - s.start_rated_range_km, 0))::numeric, 3)
-    END AS efficiency, r.rated_battery_range_km AS "ratedRange", r.usable_battery_level AS soc, p.odometer
-    FROM sessions s LEFT JOIN readings r ON r.charging_process_id = s.id AND r.sample_rank = 1
-    LEFT JOIN positions p ON p.id = s.position_id`;
+    END AS efficiency, r.rated_battery_range_km AS "ratedRange", r.usable_battery_level AS soc,
+    (SELECT p.odometer FROM positions p WHERE p.id = s.position_id) AS odometer
+    FROM charging_processes s LEFT JOIN LATERAL (
+      SELECT c.rated_battery_range_km, c.usable_battery_level FROM charges c WHERE c.charging_process_id = s.id
+        AND c.usable_battery_level > 0 AND c.rated_battery_range_km > 0
+      ORDER BY c.date DESC, c.id DESC LIMIT 1
+    ) r ON true
+    WHERE s.car_id = ${car} AND s.end_date IS NOT NULL AND s.charge_energy_added > 0 ${boundary} ${cutoff}`;
 }
 
 export function updateHistory(car: number, {from, to}: Interval, cursor?: UpdateCursor) {

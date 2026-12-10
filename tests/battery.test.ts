@@ -2,9 +2,12 @@ import { expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { batterySessions } from '../src/lib/server/queries.ts';
 
-test('battery history selects one last valid reading per completed session in bulk', () => {
-  // Translate only the PostgreSQL-specific projections for the SQLite fixture.
+test('battery history seeks the last valid sample per session and keeps sessions without readings', () => {
+  // SQLite expresses the per-session lateral lookup as a join on the selected sample ID.
   const query = batterySessions(7)
+    .replace('LEFT JOIN LATERAL (', 'LEFT JOIN charges r ON r.id = (')
+    .replace('SELECT c.rated_battery_range_km, c.usable_battery_level FROM charges c', 'SELECT c.id FROM charges c')
+    .replace(') r ON true', ')')
     .replace('(extract(epoch from s.end_date) * 1000000)::bigint', 's.end_date * 1000000')
     .replace("(extract(epoch from date_trunc('day',s.end_date)) * 1000)::bigint", '0')
     .replace('::numeric', '');
@@ -16,6 +19,7 @@ test('battery history selects one last valid reading per completed session in bu
       CREATE TABLE charges(id INTEGER PRIMARY KEY, charging_process_id INT, date INT, rated_battery_range_km REAL, usable_battery_level INT);
       CREATE TABLE positions(id INTEGER PRIMARY KEY, odometer REAL);
       CREATE INDEX charges_date ON charges(date);
+      CREATE INDEX charges_session_date_id ON charges(charging_process_id, date, id);
       INSERT INTO positions VALUES (1, 12000);
       INSERT INTO charging_processes(id,car_id,end_date,charge_energy_added,position_id) VALUES (1,7,10,20,1),(2,7,20,30,NULL),(3,7,30,20,NULL),
         (4,7,NULL,30,NULL),(5,7,40,1,NULL),(6,8,50,40,NULL);
@@ -32,7 +36,9 @@ test('battery history selects one last valid reading per completed session in bu
       {id:5, endMicros:40000000, time:0, energy:1, efficiency:0.01, ratedRange:300, soc:90, odometer:null}
     ]);
     const plan = db.query<{detail:string}, []>('EXPLAIN QUERY PLAN ' + query).all();
-    expect(plan.map(row=>row.detail).join('\n')).not.toContain('CORRELATED');
+    const steps = plan.map(row => row.detail).join('\n');
+    expect(steps).toContain('SEARCH c USING INDEX charges_session_date_id (charging_process_id=?)');
+    expect(steps).not.toContain('USE TEMP B-TREE');
   } finally {
     db.close();
   }
