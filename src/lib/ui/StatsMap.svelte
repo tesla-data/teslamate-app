@@ -9,7 +9,7 @@
   export let markers: StatMarker[] = [];
   export let positions: Point[] = [];
   export let selected: Selection = null;
-  export let showUnknownChargeLabel = true;
+  export let showUnknownChargeInLegend = true;
   export let onCell: (time: number) => void = () => {};
   export let onMarker: (marker: StatMarker) => void = () => {};
   export let onDrive: (id: number) => void = () => {};
@@ -52,7 +52,10 @@
   }
   $: if (map) map.highlight(selected);
   $: hasData = cells.length > 0 || markers.length > 0 || positions.length > 0;
-  $: chargeModes = new Set(markers.filter(marker => marker.kind === 'charge').map(marker => marker.mode ?? 'unknown'));
+  $: legendChargeModes = new Set(markers
+    .filter(marker => marker.kind === 'charge')
+    .map(marker => marker.mode ?? 'unknown')
+    .filter(mode => showUnknownChargeInLegend || mode !== 'unknown'));
 </script>
 
 <svelte:window on:keydown={event => {if (event.key === 'Escape' && choices.length) closeChoices();}}/>
@@ -84,16 +87,15 @@
     </div>
   {/if}
 </div>
-{#if hasLocations}
+{#if hasLocations && (cells.length || positions.length || legendChargeModes.size || markers.some(marker => marker.kind !== 'charge'))}
   <div class="legend" aria-label="地图图例">
     {#if cells.length}<span><i class="hex"></i>足迹</span>{/if}
     {#if positions.length}<span><i class="route"></i>行驶轨迹</span>{/if}
     {#each ['start', 'end'] as kind}
       {#if markers.some(marker => marker.kind === kind)}<span><i class={'dot ' + kind}></i>{kinds[kind as StatMarker['kind']]}</span>{/if}
     {/each}
-    {#each chargeModes as mode}
-      {@const hideLabel = mode === 'unknown' && !showUnknownChargeLabel}
-      <span><img src={chargePin} class:ac={mode === 'ac'} alt={hideLabel ? '充电' : ''}/>{hideLabel ? '' : mode === 'unknown' ? '充电' : mode.toUpperCase()}</span>
+    {#each legendChargeModes as mode}
+      <span><img src={chargePin} class:ac={mode === 'ac'} alt=""/>{mode === 'unknown' ? '充电' : mode.toUpperCase()}</span>
     {/each}
   </div>
 {/if}
