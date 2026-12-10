@@ -1,7 +1,7 @@
 import * as L from 'leaflet';
 import { cellToBoundary, isValidCell } from 'h3-js';
 import type { FootprintCell, Point, StatMarker } from '../types.ts';
-import { groupChargeMode, groupPins, nearLongitude } from './map-pins.ts';
+import { groupChargeModes, groupPins, nearLongitude } from './map-pins.ts';
 import { createLeafletMap } from './leaflet-map.ts';
 import { chargePinIcon } from './charge-pin.ts';
 
@@ -13,8 +13,8 @@ const pinSize = 44;
 const minCellTapSize = 44; // CSS pixels on the shorter side of the projected bounds.
 
 function groupIcon(markers: StatMarker[], active: boolean, selectedDrive: boolean) {
-  const mode = groupChargeMode(markers);
-  if (mode) return chargePinIcon([mode === 'ac' ? 'ac' : 'other'], markers.length, active);
+  const modes = groupChargeModes(markers);
+  if (modes.size) return chargePinIcon(modes, markers.length, active);
   const first = markers[0].kind;
   const kind = markers.every(marker => marker.kind === first) ? first : 'mixed';
   const glyph = selectedDrive && kind === 'mixed' ? '起终' : markers.length > 1 ? markers.length : first === 'start' ? '起' : '终';

@@ -1,10 +1,13 @@
 import {divIcon} from 'leaflet';
+import type {ChargeMode} from '../types.ts';
 import chargePin from './charge-pin.svg';
 import './charge-pin.css';
 
-export function chargePinIcon(styles: Iterable<'ac' | 'other'>, count: number, active = false) {
+export function chargePinIcon(modes: ReadonlySet<ChargeMode>, count: number, active = false) {
   const symbol = document.createElement('div');
   symbol.className = 'charge-map-symbol';
+  if (modes.has('ac') && modes.has('dc')) symbol.classList.add('mixed');
+  const styles = new Set(Array.from(modes, mode => mode === 'ac' ? 'ac' : 'other'));
   for (const style of styles) {
     const image = document.createElement('img');
     image.alt = '';

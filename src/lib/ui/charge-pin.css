@@ -1,5 +1,9 @@
 .charge-map-symbol {position:relative;display:flex;justify-content:center}
 .charge-map-symbol img {width:22px;height:30px;max-width:none;flex:none}
 .charge-map-symbol img.ac {filter:grayscale(1)}
+.charge-map-symbol.mixed {display:grid}
+.charge-map-symbol.mixed img {grid-area:1 / 1}
+.charge-map-symbol.mixed img.ac {clip-path:inset(0 50% 0 0)}
+.charge-map-symbol.mixed img.other {clip-path:inset(0 0 0 50%)}
 .charge-map-symbol span {position:absolute;top:-8px;right:-2px;min-width:18px;padding:1px 4px;text-align:center;border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 1px 4px #0005;font-weight:700}
 .charge-map-pin.active .charge-map-symbol {filter:drop-shadow(0 0 2px #0f4135) drop-shadow(0 0 3px #c8f296)}

@@ -43,9 +43,9 @@ export function createChargeMap(host: HTMLElement, onDetail: () => void) {
       const charges = group.map(pin => pin.charge);
       const title = charges.length > 1 ? '查看 ' + charges.length + ' 条充电记录' :
         [modes[anchor.charge.mode], anchor.charge.address, updatedAt(anchor.charge.start)].filter(Boolean).join(' · ');
-      const styles = new Set(charges.map(charge => charge.mode === 'ac' ? 'ac' : 'other'));
+      const chargeModes = new Set(charges.map(charge => charge.mode));
       const marker = L.marker(anchor.location, {
-        title, icon:chargePinIcon(styles, charges.length)
+        title, icon:chargePinIcon(chargeModes, charges.length)
       }).bindPopup(() => popupContent(charges, onDetail), {
         minWidth:170, maxWidth:245, maxHeight:190, autoPanPadding:[12, 16]
       });

@@ -1,15 +1,13 @@
 import type {LatLngTuple, Map as LeafletMap, Point} from 'leaflet';
 import type {ChargeMode, StatMarker} from '../types.ts';
 
-export function groupChargeMode(markers: Pick<StatMarker, 'kind' | 'mode'>[]): ChargeMode | null {
-  let mode: ChargeMode | null = null;
+export function groupChargeModes(markers: Pick<StatMarker, 'kind' | 'mode'>[]): Set<ChargeMode> {
+  const modes = new Set<ChargeMode>();
   for (const marker of markers) {
-    if (marker.kind !== 'charge') continue;
-    if (marker.mode === 'dc') return 'dc';
-    if (marker.mode === 'ac') mode = 'ac';
-    else mode ??= 'unknown';
+    if (marker.kind === 'charge') modes.add(marker.mode ?? 'unknown');
   }
-  return mode;
+  if (modes.size > 1) modes.delete('unknown');
+  return modes;
 }
 
 export function nearLongitude(lon: number, reference: number) {
