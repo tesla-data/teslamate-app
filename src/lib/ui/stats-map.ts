@@ -10,6 +10,7 @@ type Pin = {marker: StatMarker; location: L.LatLngTuple};
 
 const routeColors = ['#08765e', '#226ca0', '#81609a', '#a25a38'];
 const pinSize = 44;
+const minCellTapSize = 44; // CSS pixels on the shorter side of the projected bounds.
 
 function groupIcon(markers: StatMarker[], active: boolean, selectedDrive: boolean) {
   const mode = groupChargeMode(markers);
@@ -32,6 +33,7 @@ export function createStatsMap(host: HTMLElement, callbacks: {
   const renderer = L.canvas({padding: 0.2});
   let bounds = L.latLngBounds([]);
   const routes = new Map<number, {line: L.Polyline; casing: L.Polyline; hit: L.Polyline; color: string}>();
+  const footprints: {polygon: L.Polygon; minZoom: number}[] = [];
   let pins: Pin[] = [];
   let selected: Selection = null;
   let needsFit = false;
@@ -39,6 +41,10 @@ export function createStatsMap(host: HTMLElement, callbacks: {
 
   function matches(marker: StatMarker) {
     return selected !== null && selected.id === marker.id && selected.kind === (marker.kind === 'charge' ? 'charge' : 'drive');
+  }
+
+  function setFootprintZoom(zoom: number) {
+    for (const {polygon, minZoom} of footprints) polygon.options.interactive = zoom >= minZoom;
   }
 
   function drawPins() {
@@ -111,6 +117,7 @@ export function createStatsMap(host: HTMLElement, callbacks: {
     shapes.clearLayers();
     symbols.clearLayers();
     routes.clear();
+    footprints.length = 0;
     bounds = L.latLngBounds([]);
     pins = [];
     let reference: number | undefined;
@@ -124,9 +131,14 @@ export function createStatsMap(host: HTMLElement, callbacks: {
     for (const {cell, time} of cells) {
       if (!isValidCell(cell)) continue;
       const ring = cellToBoundary(cell).map(([lat, lon]) => locate(lat, lon)!);
-      L.polygon(ring, {renderer, color: '#247e64', weight: 1, fillColor: '#55af81', fillOpacity: 0.5, smoothFactor: 0})
+      const polygon = L.polygon(ring, {renderer, interactive: false, color: '#247e64', weight: 1, fillColor: '#55af81', fillOpacity: 0.5, smoothFactor: 0})
         .on('click', () => callbacks.cell(time)).addTo(shapes);
+      const extent = polygon.getBounds();
+      const size = map.project(extent.getSouthEast(), 0).subtract(map.project(extent.getNorthWest(), 0));
+      const minZoom = map.getScaleZoom(minCellTapSize / Math.min(size.x, size.y), 0);
+      footprints.push({polygon, minZoom});
     }
+    setFootprintZoom(map.getZoom());
     const byDrive = new Map<number, Point[]>();
     for (const point of positions) {
       if (point.driveId == null) continue;
@@ -181,7 +193,11 @@ export function createStatsMap(host: HTMLElement, callbacks: {
     }
   }
 
-  map.on('zoomend', drawPins);
+  map.on('zoomstart', () => setFootprintZoom(-Infinity));
+  map.on('zoomend', () => {
+    setFootprintZoom(map.getZoom());
+    drawPins();
+  });
   const observer = new ResizeObserver(() => {
     if (!host.clientWidth || !host.clientHeight) return;
     map.invalidateSize({pan: true, animate: false});
