@@ -113,6 +113,11 @@
       days={monthly.data?.days} cells={footprint.data?.cells} markers={footprint.data?.markers} mode={route.monthView}
       onMode={mode=>navigate({...route,monthView:mode},true)} onDay={openDay} onMonth={openMonth}
       onBack={()=>back(parseStatsRoute('#stats'))}>
+      <svelte:fragment slot="monthShare">
+        {#key month}
+          <ShareForm {connection} {car} target={{kind:'month',month,timezone}}/>
+        {/key}
+      </svelte:fragment>
       <svelte:fragment slot="daysStatus">
         {@render status(monthly,()=>daysAttempt++)}
       </svelte:fragment>

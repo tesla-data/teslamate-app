@@ -11,7 +11,7 @@ export interface Profile {
 
 export type ShareParams =
   | {kind: 'drive' | 'charge'; car: number; id: number}
-  | {kind: 'day'; car: number; from: number; to: number; timezone: string};
+  | {kind: 'day' | 'month'; car: number; from: number; to: number; timezone: string};
 
 type ResponseMap = {
   [A in DataAction]: Cached<DataMap[A]> & {action: A}

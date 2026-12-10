@@ -5,6 +5,7 @@
   import StatsMap from './StatsMap.svelte';
   import StatsMode from './StatsMode.svelte';
   import StatsPeriodHeader from './StatsPeriodHeader.svelte';
+  import {monthLabel} from './stats-route.ts';
   import './stats-layout.css';
 
   export let month: string;
@@ -31,8 +32,9 @@
 </script>
 
 <div class="tm-stack">
-  <StatsPeriodHeader title={month.slice(0,4) + ' 年 ' + Number(month.slice(5,7)) + ' 月'} backLabel="返回年度统计" {onBack} {summary}>
+  <StatsPeriodHeader title={monthLabel(month)} backLabel="返回年度统计" {onBack} {summary}>
     <div class="month-nav">
+      <slot name="monthShare"/>
       <button type="button" class="tm-icon-button" aria-label="上个月" on:click={() => shiftMonth(-1)}><Icon name="back" size={16}/></button>
       <button type="button" class="tm-icon-button" aria-label="下个月" on:click={() => shiftMonth(1)}><Icon name="arrow" size={16}/></button>
     </div>
@@ -65,7 +67,7 @@
 </div>
 
 <style>
-  .month-nav {display:flex;gap:6px}
+  .month-nav {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
   .date-row {width:100%;display:grid;grid-template-columns:auto 1fr 14px;gap:12px;align-items:center;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:12px 3px}
   .date-row:last-child {border-bottom:0}
   .date-row:hover {background:var(--surface-alt);color:var(--accent)}

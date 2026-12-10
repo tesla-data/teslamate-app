@@ -2,17 +2,22 @@
   import {onDestroy} from 'svelte';
   import Icon from './Icon.svelte';
   import {dayRange,isObject,request,when,messageOf,type Profile,type ShareParams} from './format.ts';
+  import {monthRange} from './stats-route.ts';
   import {isSharePath} from '$lib/share-path.ts';
   import type {Charge,Drive} from '$lib/types.ts';
-  type Target = {kind:'drive';drive:Drive} | {kind:'charge';charge:Charge} | {kind:'day';day:string;timezone:string};
+  type Target = {kind:'drive';drive:Drive} | {kind:'charge';charge:Charge} |
+    {kind:'day';day:string;timezone:string} | {kind:'month';month:string;timezone:string};
   let {connection,car,target}: {connection:Profile;car:number;target:Target} = $props();
   const dialogId = $props.id();
   let dialog: HTMLDialogElement;
   let busy = $state(false), message = $state(''), link = $state(''), copied = $state(false);
-  const title = $derived(target.kind==='charge' ? '分享充电' : target.kind==='day' ? '分享日行程' : '分享行程');
-  const label = $derived(target.kind==='charge' ? '单次充电' : target.kind==='day' ? target.day : '单次驾驶');
+  const titles = {charge:'分享充电',day:'分享日行程',month:'分享月行程',drive:'分享行程'};
+  const title = $derived(titles[target.kind]);
+  const label = $derived(target.kind==='charge' ? '单次充电' : target.kind==='day' ? target.day :
+    target.kind==='month' ? target.month : '单次驾驶');
   const description = $derived(target.kind==='charge' ? (target.charge.address || '充电') + ' · ' + when(target.charge.start) :
-    target.kind==='day' ? target.day : (target.drive.from || '起点') + ' → ' + (target.drive.to || '终点') + ' · ' + when(target.drive.start));
+    target.kind==='day' ? target.day : target.kind==='month' ? target.month :
+    (target.drive.from || '起点') + ' → ' + (target.drive.to || '终点') + ' · ' + when(target.drive.start));
   type SavedShare = {path:string; time:number; label:string};
   let created = $state<SavedShare[]>([]);
   const historyKey = () => 'tm-shares-v2-' + connection.id + '-' + car;
@@ -39,6 +44,7 @@
     busy = true; message = ''; link = ''; copied = false;
     try {
       const params: ShareParams = target.kind==='day' ? {car,kind:'day',timezone:target.timezone,...dayRange(target.day,target.day)} :
+        target.kind==='month' ? {car,kind:'month',timezone:target.timezone,...monthRange(target.month)} :
         {car,kind:target.kind,id:target.kind==='drive' ? target.drive.id : target.charge.id};
       const result = await request('share',connection,params,controller.signal);
       if (controller.signal.aborted) return;

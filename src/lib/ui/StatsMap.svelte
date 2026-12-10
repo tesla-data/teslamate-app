@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { FootprintCell, Point, StatMarker } from '../types.ts';
-  import type { createStatsMap, Selection } from './stats-map.ts';
+  import type { Point, StatMarker } from '../types.ts';
+  import type { createStatsMap, MapCell, MapMarker, Selection } from './stats-map.ts';
   import { when } from './format.ts';
   import chargePin from './charge-pin.svg';
 
-  export let cells: FootprintCell[] = [];
-  export let markers: StatMarker[] = [];
+  export let cells: MapCell[] = [];
+  export let markers: MapMarker[] = [];
   export let positions: Point[] = [];
   export let selected: Selection = null;
   export let showUnknownChargeInLegend = true;
-  export let onCell: (time: number) => void = () => {};
-  export let onMarker: (marker: StatMarker) => void = () => {};
+  export let onCell: ((time: number) => void) | undefined = undefined;
+  export let onMarker: ((marker: StatMarker) => void) | undefined = undefined;
   export let onDrive: (id: number) => void = () => {};
 
   let host: HTMLDivElement;
@@ -24,7 +24,7 @@
   const kinds = {start: '起点', end: '终点', charge: '充电'} as const;
 
   async function choose(items: StatMarker[], element?: HTMLElement) {
-    if (items.length === 1) {onMarker(items[0]); return;}
+    if (items.length === 1) {onMarker?.(items[0]); return;}
     trigger = element;
     choices = [...items].sort((a, b) => b.time - a.time);
     await tick();
@@ -40,8 +40,12 @@
     let disposed = false;
     import('./stats-map.ts').then(({createStatsMap}) => {
       if (!disposed) map = createStatsMap(host, {
-        cell: time => onCell(time), drive: id => onDrive(id), markers: choose,
-        markerTitle: marker => [kinds[marker.kind], when(marker.time), marker.label].filter(Boolean).join(' · ')
+        cell: onCell && (time => onCell?.(time)),
+        drive: id => onDrive(id),
+        records: onMarker && {
+          open: choose,
+          title: marker => [kinds[marker.kind], when(marker.time), marker.label].filter(Boolean).join(' · ')
+        }
       });
     }).catch(() => {if (!disposed) loadError = true;});
     return () => {disposed = true; map?.destroy();};
@@ -77,7 +81,7 @@
       <div class="picker-head"><strong>此处的记录 <small>{choices.length}</small></strong><button aria-label="关闭记录选择" on:click={closeChoices}>×</button></div>
       <div class="options">
         {#each choices as marker}
-          <button on:click={() => {choices = []; onMarker(marker);}}>
+          <button on:click={() => {choices = []; onMarker?.(marker);}}>
             {#if marker.kind === 'charge'}<img src={chargePin} class:ac={marker.mode === 'ac'} alt=""/>
             {:else}<i class={'dot ' + marker.kind}></i>{/if}
             <span><strong>{kinds[marker.kind]} · {when(marker.time)}</strong>{#if marker.label}<small>{marker.label}</small>{/if}</span>

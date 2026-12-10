@@ -41,3 +41,6 @@ export function monthRange(month:string) {
   end.setMonth(end.getMonth()+1);
   return {from:+start,to:+end};
 }
+export function monthLabel(month:string) {
+  return month.slice(0,4) + ' 年 ' + Number(month.slice(5,7)) + ' 月';
+}

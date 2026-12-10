@@ -5,6 +5,7 @@ import type {QueryAction, QueryMap} from '../src/lib/server/data.ts';
 import {digest} from '../src/lib/server/digest.ts';
 import {DataError} from '../src/lib/server/errors.ts';
 import type {Store} from '../src/lib/server/storage-types.ts';
+import type {MonthShareSnapshot} from '../src/lib/types.ts';
 
 function fixture() {
   const files = new Map<string, string>(), calls: QueryAction[] = [];
@@ -192,6 +193,47 @@ test('day shares use the local date and reject partial days', async () => {
   await expect(handleAction('share',{...day,from:from+1},ctx)).rejects.toMatchObject({status:400});
   await expect(handleAction('share',{...day,to:to+86400000},ctx)).rejects.toMatchObject({status:400});
   expect(await handleAction('share',day,ctx)).toEqual({path:'/s/4de5476ea2615c7beb8dc48f22e4b14b/s/261208.json'});
+});
+
+test('month shares save only summary metrics, untimed hexagons and charge locations', async () => {
+  const ctx = fixture();
+  const from = Date.parse('2025-11-01T00:00:00-04:00');
+  const to = Date.parse('2025-12-01T00:00:00-05:00');
+  const input = {...base,kind:'month',from,to,timezone:'America/New_York'};
+  const expectedParams = {car:base.car,from,to,timezone:input.timezone};
+  const summary = {distance:90,duration:120,whPerKm:170,chargeEnergy:24,averageOutsideTemperature:12};
+  const cell = '8828308281fffff';
+  const marker = {id:42,time:from+1000,lat:37,lon:-122,label:'Private location'};
+  const service = {...ctx, query:(async (action,params) => {
+    ctx.calls.push(action);
+    expect(params).toEqual(expectedParams);
+    if (action === 'statsMonths') return {months:[{period:'2025-11',drives:4,charges:3,...summary}]};
+    if (action === 'statsMonthFootprint') return {
+      cells:[{cell,time:from+1000}],
+      markers:[
+        {...marker,kind:'start'},
+        {...marker,kind:'charge',mode:'ac'},
+        {...marker,kind:'end'},
+        {...marker,kind:'charge',mode:'dc'},
+        {...marker,kind:'charge',lat:38}
+      ]
+    };
+    throw new Error('Unexpected fixture action: ' + action);
+  }) as ServiceContext['query']};
+  await expect(handleAction('share',{...input,from:from+1},service)).rejects.toMatchObject({status:400});
+  await expect(handleAction('share',{...input,to:to+1},service)).rejects.toMatchObject({status:400});
+  expect(ctx.calls).toEqual([]);
+  const {path} = await handleAction('share',input,service);
+  expect(path).toBe('/s/4de5476ea2615c7beb8dc48f22e4b14b/f/202511.json');
+  const snapshot: MonthShareSnapshot = {kind:'month',month:'2025-11',summary,cells:[cell],charges:[
+    {mode:'ac',lat:37,lon:-122}, {mode:'dc',lat:37,lon:-122}, {mode:'unknown',lat:38,lon:-122}
+  ]};
+  expect(await readShare(path,ctx.store)).toEqual(snapshot);
+  expect(JSON.parse(ctx.files.get(path.slice(1))!).data).toEqual(snapshot);
+  await expect(handleAction('share',{...input,key:'another'},service)).rejects.toMatchObject({status:409});
+  await expect(handleAction('revoke',{...base,path,key:'another'},service)).rejects.toMatchObject({status:404});
+  await handleAction('revoke',{...base,path},service);
+  expect(await readShare(path,ctx.store)).toBeNull();
 });
 
 test('repeated record shares and day shares reuse existing record files', async () => {

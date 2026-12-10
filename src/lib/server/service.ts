@@ -5,7 +5,7 @@ import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
 import { isSharePath } from '../share-path.ts';
 
-import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, SharedRecord, ShareSnapshot } from '../types.ts';
+import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, MonthShareSnapshot, SharedRecord, ShareSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
 import type { queryData } from './data.ts';
 import type { UpdateCursor } from './queries.ts';
@@ -221,8 +221,8 @@ async function archivedStats(params: DataParams, through: number, ctx: ServiceCo
   });
 }
 
-function completedMonth({from,to,timezone}: DataParams) {
-  if (from == null || to == null || to > Date.now()) return null;
+function calendarMonth({from,to,timezone}: DataParams) {
+  if (from == null || to == null) return null;
   const calendar = new Intl.DateTimeFormat('en-CA', {timeZone:timezone ?? 'UTC',year:'numeric',month:'2-digit'});
   const monthAt = (time: number) => {
     const parts = calendar.formatToParts(time);
@@ -231,7 +231,7 @@ function completedMonth({from,to,timezone}: DataParams) {
   };
   const [year,month] = monthAt(from);
   const [nextYear,nextMonth] = monthAt(to);
-  if (nextYear * 12 + nextMonth !== year * 12 + month + 1 ||
+  if (year > 9999 || nextYear * 12 + nextMonth !== year * 12 + month + 1 ||
       calendar.format(from - 1) === calendar.format(from) ||
       calendar.format(to - 1) === calendar.format(to)) return null;
   return {year:String(year).padStart(4,'0'),month:String(month).padStart(2,'0'),from,to};
@@ -240,7 +240,7 @@ function completedMonth({from,to,timezone}: DataParams) {
 const FOOTPRINT_CACHE_VERSION = 3;
 type FootprintCache = HistoryCache<DataMap['statsMonthFootprint']> & {version:number;from:number;to:number};
 async function monthFootprint(
-  period: NonNullable<ReturnType<typeof completedMonth>>, params: DataParams, refresh: boolean,
+  period: NonNullable<ReturnType<typeof calendarMonth>>, params: DataParams, refresh: boolean,
   ctx: ServiceContext, connection: GrafanaSource
 ) {
   const {year,month,from,to} = period;
@@ -301,7 +301,7 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     return {months:[...current.months,...archive.months]};
   }
   if (action === 'statsMonth' || action === 'statsMonthDays' || action === 'statsMonthFootprint') {
-    const period = completedMonth(params);
+    const period = params.to != null && params.to <= Date.now() ? calendarMonth(params) : null;
     if (period) {
       if (action === 'statsMonthFootprint') return monthFootprint(period,params,body.refresh === true,ctx,connection);
       const through = startOfCurrentMonth(Date.now(),params.timezone ?? 'UTC');
@@ -329,14 +329,20 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     const day = sharedDay(from,to,timezone);
     key = directory + '/s/' + day.slice(2).replaceAll('-','') + '.json';
     load = () => daySnapshot(day,{car,from,to,timezone},ctx,connection,directory,identity);
+  } else if (kind === 'month') {
+    const period = calendarMonth(params);
+    if (!period) throw fail(400, '请选择完整的一个月');
+    key = directory + '/f/' + period.year + period.month + '.json';
+    load = () => monthSnapshot(period,params,ctx,connection);
   } else throw fail(400, '分享范围无效');
+  const updateSnapshot = kind === 'day' || kind === 'month';
   const entry = await ctx.store.get<ShareRecord>(key);
   if (entry && entry.owner !== identity) throw fail(409,'此分享地址已被其他连接使用');
-  if (!entry || kind==='day') {
+  if (!entry || updateSnapshot) {
     const data = await load();
     const current = await ctx.store.get<ShareRecord>(key);
     if (current && current.owner !== identity) throw fail(409,'此分享地址已被其他连接使用');
-    if (!current || kind==='day') await ctx.store.put<ShareRecord>(key,{owner:identity,data});
+    if (!current || updateSnapshot) await ctx.store.put<ShareRecord>(key,{owner:identity,data});
   }
   return {path:'/' + key};
 }
@@ -373,6 +379,25 @@ async function daySnapshot(day: string, params: DataParams & {from:number;to:num
   }
   const {from,to} = params;
   return {kind:'day',day,from,to,...daily,summary:days.find(row=>row.period===day),records};
+}
+
+async function monthSnapshot(period: NonNullable<ReturnType<typeof calendarMonth>>, params: DataParams,
+  ctx: ServiceContext, connection: GrafanaSource): Promise<MonthShareSnapshot> {
+  const month = period.year + '-' + period.month;
+  const [{months}, {cells,markers}] = await Promise.all([
+    ctx.query('statsMonths',params,connection),
+    period.to <= Date.now() ? monthFootprint(period,params,false,ctx,connection) :
+      ctx.query('statsMonthFootprint',params,connection)
+  ]);
+  const row = months.find(row => row.period === month);
+  const summary = row && {distance:row.distance,duration:row.duration,chargeEnergy:row.chargeEnergy,
+    whPerKm:row.whPerKm,averageOutsideTemperature:row.averageOutsideTemperature};
+  return {
+    kind:'month', month, summary,
+    cells:cells.map(({cell}) => cell),
+    charges:markers.filter(marker => marker.kind === 'charge')
+      .map(({lat,lon,mode}) => ({lat,lon,mode:mode ?? 'unknown'}))
+  };
 }
 
 function sharedDay(from: number, to: number, timeZone = 'UTC') {

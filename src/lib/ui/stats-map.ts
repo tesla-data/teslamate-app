@@ -1,18 +1,20 @@
 import * as L from 'leaflet';
 import { cellToBoundary, isValidCell } from 'h3-js';
-import type { FootprintCell, Point, StatMarker } from '../types.ts';
+import type { Point, SharedChargeLocation, StatMarker } from '../types.ts';
 import { groupChargeModes, groupPins, nearLongitude } from './map-pins.ts';
 import { createLeafletMap } from './leaflet-map.ts';
 import { chargePinIcon } from './charge-pin.ts';
 
 export type Selection = {kind: 'drive' | 'charge'; id: number} | null;
-type Pin = {marker: StatMarker; location: L.LatLngTuple};
+export type MapCell = {cell: string; time?: number};
+export type MapMarker = StatMarker | (SharedChargeLocation & {kind: 'charge'});
+type Pin = {marker: MapMarker; location: L.LatLngTuple};
 
 const routeColors = ['#08765e', '#226ca0', '#81609a', '#a25a38'];
 const pinSize = 44;
 const minCellTapSize = 44; // CSS pixels on the shorter side of the projected bounds.
 
-function groupIcon(markers: StatMarker[], active: boolean, selectedDrive: boolean) {
+function groupIcon(markers: MapMarker[], active: boolean, selectedDrive: boolean) {
   const modes = groupChargeModes(markers);
   if (modes.size) return chargePinIcon(modes, markers.length, active);
   const first = markers[0].kind;
@@ -23,10 +25,12 @@ function groupIcon(markers: StatMarker[], active: boolean, selectedDrive: boolea
 }
 
 export function createStatsMap(host: HTMLElement, callbacks: {
-  cell: (time: number) => void;
+  cell?: (time: number) => void;
   drive: (id: number) => void;
-  markers: (markers: StatMarker[], trigger?: HTMLElement) => void;
-  markerTitle: (marker: StatMarker) => string;
+  records?: {
+    open: (markers: StatMarker[], trigger?: HTMLElement) => void;
+    title: (marker: StatMarker) => string;
+  };
 }) {
   const map = createLeafletMap(host);
   const shapes = L.layerGroup().addTo(map), symbols = L.layerGroup().addTo(map);
@@ -39,8 +43,9 @@ export function createStatsMap(host: HTMLElement, callbacks: {
   let needsFit = false;
   let fitFrame = 0;
 
-  function matches(marker: StatMarker) {
-    return selected !== null && selected.id === marker.id && selected.kind === (marker.kind === 'charge' ? 'charge' : 'drive');
+  function matches(marker: MapMarker) {
+    return selected !== null && 'id' in marker && selected.id === marker.id &&
+      selected.kind === (marker.kind === 'charge' ? 'charge' : 'drive');
   }
 
   function setFootprintZoom(zoom: number) {
@@ -56,14 +61,18 @@ export function createStatsMap(host: HTMLElement, callbacks: {
         ]
       : groupPins(map, pins, pinSize);
     for (const group of groups) {
-      const first = group.anchor.marker;
       const markers = group.pins.map(pin => pin.marker);
-      const multiple = markers.length > 1;
       const active = markers.some(matches);
-      const title = multiple ? '查看此处的 ' + markers.length + ' 条记录' : callbacks.markerTitle(first);
       const icon = groupIcon(markers, active, active && selected?.kind === 'drive');
+      const records = callbacks.records;
+      const items = records ? markers.filter(marker => 'id' in marker) : [];
+      if (!records || !items.length) {
+        L.marker(group.anchor.location, {icon, interactive: false, keyboard: false}).addTo(symbols);
+        continue;
+      }
+      const title = items.length > 1 ? '查看此处的 ' + items.length + ' 条记录' : records.title(items[0]);
       const symbol = L.marker(group.anchor.location, {icon, title, zIndexOffset: active ? 1000 : 0});
-      const open = () => callbacks.markers(markers, symbol.getElement());
+      const open = () => records.open(items, symbol.getElement());
       symbol.on('click', open).on('add', () => {
         const element = symbol.getElement();
         element?.setAttribute('aria-label', title);
@@ -113,7 +122,7 @@ export function createStatsMap(host: HTMLElement, callbacks: {
     });
   }
 
-  function setData(cells: FootprintCell[], markers: StatMarker[], positions: Point[]) {
+  function setData(cells: MapCell[], markers: MapMarker[], positions: Point[]) {
     shapes.clearLayers();
     symbols.clearLayers();
     routes.clear();
@@ -128,11 +137,14 @@ export function createStatsMap(host: HTMLElement, callbacks: {
       bounds.extend(location);
       return location;
     }
+    const selectCell = callbacks.cell;
     for (const {cell, time} of cells) {
       if (!isValidCell(cell)) continue;
       const ring = cellToBoundary(cell).map(([lat, lon]) => locate(lat, lon)!);
       const polygon = L.polygon(ring, {renderer, interactive: false, color: '#247e64', weight: 1, fillColor: '#55af81', fillOpacity: 0.5, smoothFactor: 0})
-        .on('click', () => callbacks.cell(time)).addTo(shapes);
+        .addTo(shapes);
+      if (!selectCell || time === undefined) continue;
+      polygon.on('click', () => selectCell(time));
       const extent = polygon.getBounds();
       const size = map.project(extent.getSouthEast(), 0).subtract(map.project(extent.getNorthWest(), 0));
       const minZoom = map.getScaleZoom(minCellTapSize / Math.min(size.x, size.y), 0);

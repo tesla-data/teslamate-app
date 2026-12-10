@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type {PeriodStat} from '../types.ts';
+  import type {PeriodSummary} from '../types.ts';
   import {celsius,fmt,minutes} from './format.ts';
   import Icon from './Icon.svelte';
 
   export let title: string;
-  export let backLabel: string;
+  export let backLabel = '';
   export let onBack: (() => void) | undefined = undefined;
-  export let summary: PeriodStat | undefined;
+  export let summary: PeriodSummary | undefined;
 </script>
 
 <section class="tm-panel period">

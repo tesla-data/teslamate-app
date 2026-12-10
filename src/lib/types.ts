@@ -110,7 +110,15 @@ export type DayShareSnapshot = SharedDay & (
   | (DataMap['statsDay'] & {summary?:PeriodStat;records:Record<string,SharedRecord>})
   | (Omit<DataMap['statsDay'],'markers'> & {chargePoints:ChargePoint[]})
 );
-export type ShareSnapshot = SharedRecord | DayShareSnapshot;
+export interface SharedChargeLocation { mode: ChargeMode; lat: number; lon: number }
+export interface MonthShareSnapshot {
+  kind: 'month';
+  month: string;
+  summary?: PeriodSummary;
+  cells: string[];
+  charges: SharedChargeLocation[];
+}
+export type ShareSnapshot = SharedRecord | DayShareSnapshot | MonthShareSnapshot;
 
 export interface VehicleStateInterval { state: string; start: number; end: number }
 export interface VehicleStateHistory { from: number; to: number; intervals: VehicleStateInterval[] }
@@ -159,6 +167,7 @@ export interface PeriodStat {
   whPerKm: number | null;
   averageOutsideTemperature: number | null;
 }
+export type PeriodSummary = Pick<PeriodStat, 'distance' | 'duration' | 'chargeEnergy' | 'whPerKm' | 'averageOutsideTemperature'>;
 export interface FootprintCell { cell: string; time: number }
 export interface StatMarker {
   kind: 'start' | 'end' | 'charge';
