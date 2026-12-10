@@ -1,7 +1,7 @@
 <script lang="ts" generics="Sample extends ChartSample">
   import type { Snippet } from 'svelte';
-  import type { ChartSample, ChartSeries, PlotPoint } from './timeline.ts';
-  import {timeline, chartPaths, valid} from './timeline.ts';
+  import type { ChartSample, ChartSeries, PlotPoint, SampleFormatter } from './timeline.ts';
+  import {timeline, chartPaths, areaColorStops, valid} from './timeline.ts';
   import PowerArea from './ui/PowerArea.svelte';
   export let points: readonly Sample[] = [];
   export let series: readonly ChartSeries<NoInfer<Sample>>[] = [];
@@ -13,10 +13,9 @@
   export let xKey: keyof ChartSample & keyof NoInfer<Sample> = 'time';
   export let xUnit = '';
   export let formatTime: (ts: number, point: PlotPoint<Sample>) => string = ts=>new Date(Number(ts)).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-  type SampleFormatter = (point: PlotPoint<Sample>, value: number | null, measurement: string) => string;
-  export let formatSample: SampleFormatter | undefined = undefined;
-  export let formatLowerSample: SampleFormatter | undefined = undefined;
-  export let formatBottomSample: SampleFormatter | undefined = undefined;
+  export let formatSample: SampleFormatter<Sample> | undefined = undefined;
+  export let formatLowerSample: SampleFormatter<Sample> | undefined = undefined;
+  export let formatBottomSample: SampleFormatter<Sample> | undefined = undefined;
   export let sampleIndicator: Snippet<[PlotPoint<Sample>]> | undefined = undefined;
   export let onSampleFocus: ((sample: Sample | undefined) => void) | undefined = undefined;
   let active: number | null = null;
@@ -40,7 +39,9 @@
     const y = (value: number) => axisHigh === axisLow ? 79 : 145 - (value-axisLow)/(axisHigh-axisLow)*130;
     const baseline = signed ? y(0) : 145;
     const paths = chartPaths(rows, series.key, x, y, series.area ? baseline : undefined);
-    return { series, low, high, y, baseline, signed, paths, single: samples.length === 1 ? samples[0] : undefined };
+    const colorStops = series.area === 'plain' && series.areaComparison
+      ? areaColorStops(rows, series.key, x, series.areaComparison) : undefined;
+    return { series, low, high, y, baseline, signed, paths, colorStops, single: samples.length === 1 ? samples[0] : undefined };
   }
   $: axisLabel = (row: PlotPoint<Sample>)=>xKey==='time' ? formatTime(row.time, row) :
     Number(row[xKey]).toLocaleString('zh-CN',{maximumFractionDigits:xKey==='odometer' ? 0 : 1})+' '+xUnit;
@@ -68,12 +69,12 @@
     {#if metricOptions}<div class="metric-options">{@render metricOptions()}</div>{/if}
   </div>
   {/if}
-  {#each plots as {series: item, paths, low, high, y, baseline, signed, single}}
+  {#each plots as {series: item, paths, low, high, y, baseline, signed, colorStops, single}}
   {@const supportingPlot = item === lowerSeries || item === bottomSeries}
   {@const plotHeight = supportingPlot ? 'var(--supporting-plot-height)' : '100px'}
   {@const focusedValue = focus && valid(focus[item.key]) ? Number(focus[item.key]) : null}
   {@const measurement = `${focusedValue?.toLocaleString('zh-CN',{maximumFractionDigits:2}) ?? '无数据'} ${item.unit || ''}`}
-  {@const formatter = item === bottomSeries ? formatBottomSample : item === lowerSeries ? formatLowerSample : formatSample}
+  {@const formatter = item.formatSample ?? (item === bottomSeries ? formatBottomSample : item === lowerSeries ? formatLowerSample : formatSample)}
   {@const sampleReadout = focus && formatter ? formatter(focus, focusedValue, measurement) :
     item === lowerSeries ? measurement : `${focusedTime} · ${measurement}`}
   <div class="readout">
@@ -88,7 +89,7 @@
   <svg class="plot" style:--plot-height={plotHeight} viewBox="0 0 600 160" preserveAspectRatio="none" role="slider" aria-label={item.label} aria-valuemin="0" aria-valuemax={rows.length-1} aria-valuenow={active??0} aria-valuetext={focus ? sampleReadout : '选择采样点'} tabindex="0" on:keydown={key} on:pointermove={inspect} on:pointerdown={inspect}>
     {#each [15,80,145] as at}<line x1="0" x2="600" y1={at} y2={at} class="grid"/>{/each}
     {#if paths.area}
-      <PowerArea area={paths.area} line={paths.line} {baseline} {low} {high} {signed}/>
+      <PowerArea area={paths.area} line={paths.line} {baseline} {low} {high} {signed} {colorStops}/>
     {:else}
       <path d={paths.line} fill="none" stroke="var(--accent,#187c65)" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
     {/if}

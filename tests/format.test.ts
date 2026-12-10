@@ -38,6 +38,21 @@ test('missing rated range uses the closest real reading in the same drive, prefe
   expect(points[3].ratedRange).toBeNull();
 });
 
+test('rated range is compared with distance from the start of each drive', () => {
+  const base = {lat:null,lon:null,driveId:7};
+  const points = [
+    {...base,time:30,ratedRange:297,distance:2},
+    {...base,time:10,ratedRange:300,distance:0},
+    {...base,time:20,ratedRange:299,distance:2},
+    {...base,time:40,ratedRange:296,distance:null},
+    {...base,time:50,ratedRange:200,distance:2,driveId:8},
+    {...base,time:60,ratedRange:199,distance:3,driveId:8}
+  ];
+  expect(driveChartPoints(points).map(point => point.ratedRangeAdvantage)).toEqual([-1,0,1,null,0,0]);
+  expect(driveChartPoints(points.slice(0,1),7,302)[0].ratedRangeAdvantage).toBe(-3);
+  expect(driveChartPoints([{...base,time:10,ratedRange:300.1,distance:0.1}],7,300.2)[0].ratedRangeAdvantage).toBe(0);
+});
+
 test('drive readings use a clock and cumulative meters, range, consumption and elapsed-time speed', () => {
   const point = {time:+new Date(2026,11,1,9,8,7), lat:null, lon:null, speed:42, power:-5,
     soc:76, ratedRange:301.5, distance:1, energy:0.15, elapsedSeconds:90};

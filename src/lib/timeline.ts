@@ -8,17 +8,48 @@ export interface ChartSample {
   odometer?: number | null;
   elevation?: number | null;
   elevationChange?: number | null;
+  ratedRange?: number | null;
+  ratedRangeAdvantage?: number | null;
 }
 
+type AreaComparison = {key: keyof ChartSample; positive: string; otherwise: string};
+export type AreaColorStop = {x: number; color: string};
+export type SampleFormatter<Sample extends ChartSample> = (point: PlotPoint<Sample>, value: number | null, measurement: string) => string;
 export type ChartSeries<Sample extends ChartSample> = {
   key: keyof ChartSample & keyof Sample;
   label: string;
   unit?: string;
   area?: 'plain' | 'signed';
+  areaComparison?: AreaComparison;
+  formatSample?: SampleFormatter<Sample>;
 };
 export type PlotPoint<Sample extends ChartSample = ChartSample> = Sample & { x: number; gap: boolean; gapDuration: number };
 
 export const valid = (v: unknown) => v != null && v !== '' && Number.isFinite(Number(v));
+
+export function areaColorStops(rows: readonly PlotPoint[], key: keyof ChartSample, scaleX: (row: PlotPoint) => number,
+  comparison: AreaComparison): AreaColorStop[] {
+  let color = comparison.otherwise;
+  const stops = [{x:0,color}];
+  let previous: {x: number; score: number | null} | undefined;
+  for (const row of rows) {
+    const hasValue = valid(row[key]);
+    if (row.gap || !hasValue) previous = undefined;
+    if (!hasValue) continue;
+    const x = scaleX(row);
+    const score = row[comparison.key] ?? null;
+    const next = score != null && score > 0 ? comparison.positive : comparison.otherwise;
+    if (next !== color) {
+      const crossing = previous && previous.score != null && score != null
+        ? previous.x + (x - previous.x) * previous.score / (previous.score - score)
+        : x;
+      stops.push({x:crossing,color},{x:crossing,color:next});
+      color = next;
+    }
+    previous = {x,score};
+  }
+  return stops;
+}
 
 export function timeline<Sample extends ChartSample>(points: readonly Sample[], compress = true): PlotPoint<Sample>[] {
   const rows = points.filter(p => valid(p.time)).slice().sort((a,b)=>a.time-b.time);

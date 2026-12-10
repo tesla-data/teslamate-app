@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {timeline,chartPaths} from '../src/lib/timeline.ts';
+import {timeline,chartPaths,areaColorStops} from '../src/lib/timeline.ts';
 test('compresses long gaps, preserves real intervals and breaks missing metrics',()=>{
  const values=[0,1000,3000,1000000,1001000].map((time,i)=>({time,power:i===1?null:i}));
  const t=timeline(values);
@@ -22,5 +22,23 @@ test('power areas close to zero separately across missing samples and folded tim
     'M0.00 5.00 L1.00 15.00 L1.00 10.00 L0.00 10.00',
     'M3.00 6.00 L4.00 4.00 L4.00 10.00 L3.00 10.00',
     'M7.00 13.00 L8.00 12.00 L8.00 10.00 L7.00 10.00'
+  ]);
+});
+
+test('area colors switch where the comparison crosses zero without blending or bridging gaps', () => {
+  const rows = timeline([
+    {time:0,ratedRange:300,ratedRangeAdvantage:0},
+    {time:10,ratedRange:299,ratedRangeAdvantage:2},
+    {time:20,ratedRange:296,ratedRangeAdvantage:-2},
+    {time:30,ratedRange:null,ratedRangeAdvantage:null},
+    {time:40,ratedRange:294,ratedRangeAdvantage:3},
+    {time:900000,ratedRange:290,ratedRangeAdvantage:-3}
+  ]);
+  expect(areaColorStops(rows,'ratedRange',p=>p.x,{key:'ratedRangeAdvantage',positive:'green',otherwise:'yellow'})).toEqual([
+    {x:0,color:'yellow'},
+    {x:0,color:'yellow'}, {x:0,color:'green'},
+    {x:15,color:'green'}, {x:15,color:'yellow'},
+    {x:40,color:'yellow'}, {x:40,color:'green'},
+    {x:70,color:'green'}, {x:70,color:'yellow'}
   ]);
 });

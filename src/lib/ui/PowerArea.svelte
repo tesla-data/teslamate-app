@@ -1,10 +1,12 @@
 <script lang="ts">
-  let { area, line, baseline, low, high, signed }: {
-    area: string; line: string; baseline: number; low: number; high: number; signed: boolean;
+  import type {AreaColorStop} from '../timeline.ts';
+  let { area, line, baseline, low, high, signed, colorStops }: {
+    area: string; line: string; baseline: number; low: number; high: number; signed: boolean; colorStops?: AreaColorStop[];
   } = $props();
 
   const id = $props.id();
   const paint = $derived.by(() => {
+    if (colorStops) return colorStops.length === 1 ? colorStops[0].color : `url(#${id})`;
     if (!signed) return 'var(--accent,#187c65)';
     if (low < 0 && high > 0) return `url(#${id})`;
     if (high > 0) return 'var(--power-positive)';
@@ -13,7 +15,13 @@
   });
 </script>
 
-{#if signed && low < 0 && high > 0}
+{#if colorStops && colorStops.length > 1}
+  <defs>
+    <linearGradient {id} gradientUnits="userSpaceOnUse" x1="0" x2="600" y1="0" y2="0">
+      {#each colorStops as stop}<stop offset={stop.x/600} stop-color={stop.color}/>{/each}
+    </linearGradient>
+  </defs>
+{:else if signed && low < 0 && high > 0}
   <defs>
     <linearGradient {id} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={baseline - 1} y2={baseline + 1}>
       <stop offset="50%" stop-color="var(--power-positive)"/>

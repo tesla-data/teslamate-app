@@ -18,9 +18,14 @@
   $: charge = charges.find(c => 'c' + c.id === leg);
   $: positions = active ? (data.positions || []).filter(p => p.driveId === active.id || (p.time >= active.start && p.time <= active.end)) : (data.positions || []);
   $: driveId = active?.id ?? data.drive?.id;
-  $: chartPoints = charge ? [] : driveElevationPoints(driveChartPoints(positions, driveId), driveId);
+  $: chartPoints = charge ? [] : driveElevationPoints(driveChartPoints(positions, driveId, data.drive?.startRatedRange), driveId);
   $: chargePoints = (data.chargePoints || []).filter(p => p.chargeId === charge?.id);
-  const driveSeries = [{key:'speed',label:'速度',unit:'km/h'},{key:'soc',label:'电量',unit:'%'}] as const;
+  const driveSeries = [
+    {key:'speed',label:'速度',unit:'km/h',formatSample:driveSpeedReading},
+    {key:'ratedRange',label:'表显里程',unit:'km',area:'plain',areaComparison:{
+      key:'ratedRangeAdvantage',positive:'var(--power-negative)',otherwise:'var(--power-positive)'
+    }}
+  ] as const;
   const drivePower = {key:'power',label:'功率',unit:'kW',area:'signed'} as const;
   const elevation = {key:'elevation',label:'海拔',unit:'m',area:'plain'} as const;
   const elevationChange = {key:'elevationChange',label:'海拔',unit:'m',area:'signed'} as const;
@@ -91,7 +96,7 @@
           onSampleFocus={sample => focusedSample = sample}
           bottomSeries={elevationMode === 'change' ? elevationChange : elevation}
           formatTime={(_, point) => driveTimeDistance(point)}
-          formatSample={driveSpeedReading} formatLowerSample={drivePowerReading} formatBottomSample={driveElevationReading}>
+          formatLowerSample={drivePowerReading} formatBottomSample={driveElevationReading}>
           {#snippet metricOptions()}
             <div class="elevation-mode" role="group" aria-label="海拔图显示方式">
               <button type="button" aria-pressed={elevationMode === 'absolute'} onclick={() => elevationMode = 'absolute'}>海拔</button>

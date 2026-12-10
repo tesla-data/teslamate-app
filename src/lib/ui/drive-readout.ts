@@ -19,7 +19,7 @@ function nearestReading(readings: readonly Point[], time: number) {
   return time - before.time <= after.time - time ? before : after;
 }
 
-export function driveChartPoints(points: readonly Point[], singleDriveId?: number): Point[] {
+export function driveChartPoints(points: readonly Point[], singleDriveId?: number, startRatedRange?: number | null) {
   const byDrive = new Map<number, Point[]>();
   for (const point of points) {
     const id = point.driveId ?? singleDriveId;
@@ -28,20 +28,34 @@ export function driveChartPoints(points: readonly Point[], singleDriveId?: numbe
     if (readings) readings.push(point);
     else byDrive.set(id, [point]);
   }
-  for (const readings of byDrive.values()) readings.sort((a, b) => a.time - b.time);
+  const starts = new Map<number, Point>();
+  for (const [id, readings] of byDrive) {
+    readings.sort((a, b) => a.time - b.time);
+    const first = readings.find(point => Number.isFinite(point.distance) && Number.isFinite(point.ratedRange));
+    if (first) starts.set(id, first);
+  }
   return points.map(point => {
-    if (point.ratedRange != null) {
-      return point.energy == null && point.ratedEnergy != null ? {...point, energy:point.ratedEnergy} : point;
-    }
     const id = point.driveId ?? singleDriveId;
     const readings = id == null ? undefined : byDrive.get(id);
-    if (!readings) return point;
-    const reading = nearestReading(readings, point.time);
-    return { ...point, ratedRange: reading.ratedRange, energy: point.energy ?? reading.ratedEnergy ?? reading.energy };
+    const reading = point.ratedRange != null ? point : readings && nearestReading(readings, point.time);
+    const ratedRange = reading?.ratedRange ?? point.ratedRange;
+    const energy = point.energy ?? reading?.ratedEnergy ?? reading?.energy ?? point.energy;
+    const start = id == null ? undefined : starts.get(id);
+    const hasDriveStart = id === singleDriveId && startRatedRange != null && Number.isFinite(startRatedRange);
+    const baselineRange = hasDriveStart ? startRatedRange : start?.ratedRange;
+    const baselineDistance = hasDriveStart ? 0 : start?.distance;
+    let ratedRangeAdvantage: number | null = null;
+    if (ratedRange != null && baselineRange != null && baselineDistance != null && point.distance != null &&
+        Number.isFinite(ratedRange) && Number.isFinite(point.distance)) {
+      const difference = (point.distance - baselineDistance) - (baselineRange - ratedRange);
+      // Discard floating-point residue when two distances are equal.
+      ratedRangeAdvantage = Math.abs(difference) < 1e-9 ? 0 : difference;
+    }
+    return {...point, ratedRange, energy, ratedRangeAdvantage};
   });
 }
 
-export function driveElevationPoints(points: readonly Point[], singleDriveId?: number) {
+export function driveElevationPoints<Sample extends Point>(points: readonly Sample[], singleDriveId?: number) {
   const readings = new Map<number | undefined, {start: number; previous?: number; endTime: number}>();
   const indices = points.map((_, index) => index).sort((a, b) => points[a].time - points[b].time);
   for (const index of indices) {
@@ -52,7 +66,7 @@ export function driveElevationPoints(points: readonly Point[], singleDriveId?: n
     if (drive) drive.endTime = point.time;
     else readings.set(id, {start:point.elevation, endTime:point.time});
   }
-  const result = points.map(point => ({...point, elevationChange:null as number | null}));
+  const result = points.map(point => ({...point, elevation:point.elevation, elevationChange:null as number | null}));
   for (const index of indices) {
     const point = result[index];
     const id = point.driveId ?? singleDriveId;
