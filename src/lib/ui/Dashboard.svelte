@@ -8,6 +8,7 @@
   import type { PlotPoint } from '$lib/timeline.ts';
   import type { Vehicle } from '$lib/types.ts';
   import {estimatedFullRange} from '$lib/range.ts';
+  import {stateSegments} from '$lib/state-history.ts';
   export let data: DashboardResult;
   export let vehicle: Vehicle | undefined;
   export let showFullVin = false;
@@ -56,10 +57,12 @@
 {#if data.action === 'overview'}
   {@const percentage = Math.min(100, Math.max(0, data.soc ?? 0))}
   {@const fullRange = estimatedFullRange(data)}
+  {@const segments = data.stateHistory ? stateSegments(data.stateHistory) : []}
+  {@const currentState = segments.at(-1)?.state || data.state || ''}
   <div class="tm-stack">
     <section class="tm-hero">
       <div class="tm-hero-meta">
-        <small>当前车辆 · {states[data.state ?? ''] || data.state || '状态未知'}</small>
+        <small>当前车辆 · {states[currentState] || currentState || '状态未知'}</small>
         {#if data.time != null}<small>自 {updatedAt(data.time)}</small>{/if}
       </div>
       <div class="tm-charge-summary">
@@ -68,7 +71,7 @@
         <span title="当前表显里程 / 推算满电里程">{data.range == null ? '—' : fmt(data.range) + 'KM'}/{fullRange == null ? '—' : fmt(fullRange) + 'KM'}</span>
       </div>
       <h2>{vehicle?.name || 'Tesla'}</h2>
-      {#if data.stateHistory}<StateHistory history={data.stateHistory} labels={states}/>{/if}
+      {#if data.stateHistory}<StateHistory history={data.stateHistory} {segments} labels={states}/>{/if}
     </section>
     <div class="tm-columns overview-columns">
       <section class="tm-panel">

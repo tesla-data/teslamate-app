@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { stateSegments } from '$lib/state-history.ts';
-  import type { VehicleStateHistory } from '$lib/types.ts';
+  import type { VehicleStateHistory, VehicleStateInterval } from '$lib/types.ts';
 
   export let history: VehicleStateHistory;
+  export let segments: VehicleStateInterval[];
   export let labels: Record<string, string>;
   const colors: Record<string, string> = {
     online: '#526fc0', asleep: '#14846f', offline: '#697880',
@@ -12,7 +12,6 @@
   const color = (state: string) => colors[state] || '#386052';
   let selectedTime: number | null = null;
   let timeline: HTMLButtonElement;
-  $: segments = stateSegments(history);
   $: active = segments.find(segment => selectedTime !== null && segment.start <= selectedTime && selectedTime < segment.end);
 
   function selectAt(clientX: number) {
