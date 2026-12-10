@@ -76,14 +76,14 @@ export function driveHistoryRows(car: number, condition: string, paging: string,
   FROM dated JOIN days USING (local_day) ORDER BY dated.start_date DESC, dated.id DESC`;
 }
 
-function chargerMode() {
+export function chargerMode(sessionId: 'cp.id' | 's.id' = 'cp.id') {
   // A positive phase count identifies AC. The fast-charger flag identifies DC.
   // One representative populated sample avoids joining every sample into a GROUP BY.
   return `LEFT JOIN LATERAL (
     SELECT CASE WHEN c.fast_charger_present THEN 'dc'
                 WHEN c.fast_charger_present IS FALSE OR c.charger_phases > 0 THEN 'ac'
                 WHEN c.charger_phases = 0 AND c.charger_power > 0 THEN 'dc' END AS mode
-    FROM charges c WHERE c.charging_process_id = cp.id
+    FROM charges c WHERE c.charging_process_id = ${sessionId}
       AND c.charger_power > 0 AND (c.fast_charger_present IS NOT NULL OR c.charger_phases IS NOT NULL)
     ORDER BY c.date LIMIT 1
   ) charger ON true`;

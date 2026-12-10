@@ -2,7 +2,8 @@
   import { onMount, tick } from 'svelte';
   import type { FootprintCell, Point, StatMarker } from '../types.ts';
   import type { createStatsMap, Selection } from './stats-map.ts';
-  import { when } from './format.ts';
+  import { modes, when } from './format.ts';
+  import chargePin from './charge-pin.svg';
 
   export let cells: FootprintCell[] = [];
   export let markers: StatMarker[] = [];
@@ -50,6 +51,7 @@
   }
   $: if (map) map.highlight(selected);
   $: hasData = cells.length > 0 || markers.length > 0 || positions.length > 0;
+  $: chargeModes = new Set(markers.filter(marker => marker.kind === 'charge').map(marker => marker.mode ?? 'unknown'));
 </script>
 
 <svelte:window on:keydown={event => {if (event.key === 'Escape' && choices.length) closeChoices();}}/>
@@ -72,7 +74,8 @@
       <div class="options">
         {#each choices as marker}
           <button on:click={() => {choices = []; onMarker(marker);}}>
-            <i class={'dot ' + marker.kind}></i>
+            {#if marker.kind === 'charge'}<img src={chargePin} class:ac={marker.mode === 'ac'} alt=""/>
+            {:else}<i class={'dot ' + marker.kind}></i>{/if}
             <span><strong>{kinds[marker.kind]} · {when(marker.time)}</strong>{#if marker.label}<small>{marker.label}</small>{/if}</span>
           </button>
         {/each}
@@ -84,9 +87,10 @@
   <div class="legend" aria-label="地图图例">
     {#if cells.length}<span><i class="hex"></i>行驶足迹</span>{/if}
     {#if positions.length}<span><i class="route"></i>行驶轨迹</span>{/if}
-    {#each ['start', 'end', 'charge'] as kind}
+    {#each ['start', 'end'] as kind}
       {#if markers.some(marker => marker.kind === kind)}<span><i class={'dot ' + kind}></i>{kinds[kind as StatMarker['kind']]}</span>{/if}
     {/each}
+    {#each chargeModes as mode}<span><img src={chargePin} class:ac={mode === 'ac'} alt=""/>{mode === 'unknown' ? '充电' : modes[mode] + '充电'}</span>{/each}
   </div>
 {/if}
 
@@ -117,7 +121,8 @@
   .dot {width:9px;height:9px;border-radius:50%;flex:none}
   .start,.canvas :global(.stats-map-pin.start span) {background:#09775b}
   .end,.canvas :global(.stats-map-pin.end span) {background:#ae512b}
-  .charge,.canvas :global(.stats-map-pin.charge span) {background:#2f69a0}
+  .legend img,.options img {width:13px;height:17px}
+  img.ac {filter:grayscale(1)}
   .hex {width:12px;height:13px;background:#55a982;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
   .route {width:16px;height:3px;border-radius:4px;background:#08765e}
   .canvas :global(.stats-map-pin) {display:grid;place-items:center}

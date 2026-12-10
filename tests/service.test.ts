@@ -124,7 +124,7 @@ test('an ended local month persists its footprint by vehicle and month and can b
   expect(ctx.files.get(key)).not.toContain(input.key);
 
   const saved = JSON.parse(ctx.files.get(key)!);
-  ctx.files.set(key,JSON.stringify({...saved,version:1}));
+  ctx.files.set(key,JSON.stringify({...saved,version:2}));
   const rebuilt = await handleAction('statsMonthFootprint',input,context);
   expect(rebuilt.cells[0].time).toBe(first.cells[0].time+1);
 

@@ -54,13 +54,14 @@ const chargePoint = projection({
   current: nullableNumber, voltage: nullableNumber, temperature: nullableNumber, ratedRange: nullableNumber,
   energyAdded: nullableNumber, heating: value => nullableNumber(value) === 1
 });
+const marker = projection({kind:(value): StatMarker['kind'] => {
+    if (value === 'start' || value === 'end' || value === 'charge') return value;
+    throw new DataError(502, 'Grafana 地图标记类型无效');
+  }, id:number, time:number, lat:number, lon:number, label:text});
 export const projections = {
   periods: projection({ period:text, drives:number, distance:number, duration:number, charges:number,
     chargeEnergy:nullableNumber, whPerKm:nullableNumber, averageOutsideTemperature:nullableNumber }),
-  markers: projection({kind:(value): StatMarker['kind'] => {
-    if (value === 'start' || value === 'end' || value === 'charge') return value;
-    throw new DataError(502, 'Grafana 地图标记类型无效');
-  }, id:number, time:number, lat:number, lon:number, label:text}),
+  markers: (row: GrafanaRow): StatMarker => row.mode == null ? marker(row) : {...marker(row), mode:mode(row.mode)},
   observations: projection({id:number, micros:number, lat:number, lon:number, driveId:nullableNumber, available:number}),
   vehicles: projection({ id: number, name: text, model: nullableText, ratedWhPerKm: nullableNumber }),
   overview, latest: projection({ efficiency: nullableNumber, soc: nullableNumber, range: nullableNumber }), drives: drive, charges: charge,

@@ -88,15 +88,17 @@ test('month day summaries use local temperature buckets and keep zero distinct f
 });
 
 test('month lists avoid the positions query and footprints aggregate 20-second buckets in one Grafana response', async () => {
+  const charge = {kind:'charge', id:12, time:2000, lat:37, lon:-122, label:'车库', mode:'ac'};
   const {source, requests} = fixture({
-    periods:[{records:'[]'}], markers:[{records:'[]'}],
+    periods:[{records:'[]'}], markers:[{records:JSON.stringify([charge])}],
     buckets:[{records:JSON.stringify([[18000123,37.77594,-122.41795],[47000000,37.77594,-122.41795]])}]
   });
   const params = {car:7, from:0, to:60000, timezone:'UTC'};
   assert.deepEqual(await queryData('statsMonthDays', params, source), {days:[]});
   assert.deepEqual(requests.splice(0).map(query=>query.refId), ['periods']);
 
-  const {cells} = await queryData('statsMonthFootprint', params, source);
+  const {cells, markers} = await queryData('statsMonthFootprint', params, source);
+  assert.deepEqual(markers, [charge]);
   assert.deepEqual(cells, [{cell:'8828308281fffff', time:47000}]);
   assert.deepEqual(requests.map(query=>query.refId), ['markers','buckets']);
   const sql = requests[1].rawSql;

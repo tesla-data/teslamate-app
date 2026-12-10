@@ -28,7 +28,9 @@
   $: hiddenIds = new Set(hideShortDrives ? drives.filter(isShortDrive).map(drive => drive.id) : []);
   $: events = timeline(hiddenIds.size ? drives.filter(drive => !hiddenIds.has(drive.id)) : drives,charges);
   $: visiblePositions = hiddenIds.size ? positions.filter(p => p.driveId == null || !hiddenIds.has(p.driveId)) : positions;
-  $: visibleMarkers = hiddenIds.size ? markers.filter(m => m.kind === 'charge' || !hiddenIds.has(m.id)) : markers;
+  $: chargeModes = new Map(charges.map(charge => [charge.id, charge.mode]));
+  $: visibleMarkers = markers.filter(m => m.kind === 'charge' || !hiddenIds.has(m.id))
+    .map(m => m.kind === 'charge' ? {...m, mode:chargeModes.get(m.id) ?? m.mode} : m);
   $: selectedEvent = focus && events.find(event => event.kind === focus?.kind && event.id === focus.id);
 </script>
 

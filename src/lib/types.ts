@@ -162,6 +162,7 @@ export interface PeriodStat {
 export interface FootprintCell { cell: string; time: number }
 export interface StatMarker {
   kind: 'start' | 'end' | 'charge';
+  mode?: ChargeMode;
   id: number;
   time: number;
   lat: number;

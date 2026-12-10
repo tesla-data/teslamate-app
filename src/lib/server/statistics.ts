@@ -1,7 +1,7 @@
 import { latLngToCell } from 'h3-js';
 import type { GrafanaSource, Point } from '../types.ts';
 import { connectGrafana, DataError, type GrafanaRow } from './grafana.ts';
-import { between, chargeRows, dateAt, driveRows, micros, overlap } from './queries.ts';
+import { between, chargerMode, chargeRows, dateAt, driveRows, micros, overlap } from './queries.ts';
 import { projections, type RowMap } from './rows.ts';
 
 type Range = {from:number; to:number};
@@ -40,16 +40,18 @@ function periodRows(car: number, zone: string, range: Range, grain: 'day' | 'mon
   FROM activity GROUP BY activity.period ORDER BY activity.period DESC`;
 }
 
-function markerRows(car: number, range: Range) {
+function markerRows(car: number, range: Range, includeMode: boolean) {
   function endpoint(kind: 'start' | 'end' | 'charge') {
     const charge = kind === 'charge';
     const prefix = charge ? '' : kind + '_';
     const stamp = kind === 'end' ? 's.end_date' : 's.start_date';
     const label = {start:'行程起点', end:'行程终点', charge:'充电地点'}[kind];
     return `SELECT '${kind}' AS kind, s.id, floor(extract(epoch FROM ${stamp}) * 1000)::bigint AS time,
-      p.latitude AS lat, p.longitude AS lon, coalesce(g.name, a.name, a.road, a.city, '${label}') AS label
+      p.latitude AS lat, p.longitude AS lon, coalesce(g.name, a.name, a.road, a.city, '${label}') AS label,
+      ${charge && includeMode ? "coalesce(charger.mode, 'unknown')" : 'NULL::text'} AS mode
       FROM ${charge ? 'charging_processes' : 'drives'} s JOIN positions p ON p.id = s.${prefix}position_id
       LEFT JOIN geofences g ON g.id = s.${prefix}geofence_id LEFT JOIN addresses a ON a.id = s.${prefix}address_id
+      ${charge && includeMode ? chargerMode('s.id') : ''}
       WHERE s.car_id = ${car} AND s.end_date IS NOT NULL AND ${between(stamp, range.from, range.to)}
         AND p.latitude BETWEEN -90 AND 90 AND p.longitude BETWEEN -180 AND 180`;
   }
@@ -135,7 +137,7 @@ export async function statistics(action: StatsAction, car: number, range: Range,
     const stats = unpack(rows,'periods');
     return action === 'statsMonths' ? {months:stats} : {days:stats};
   }
-  const markers = records(markerRows(car,range));
+  const markers = records(markerRows(car,range,action !== 'statsDay'));
   if (action !== 'statsDay') {
     const buckets = footprintRows(car,range);
     if (action === 'statsMonthFootprint') return footprint(await query({markers,buckets}));

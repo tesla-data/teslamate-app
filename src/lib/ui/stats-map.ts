@@ -1,15 +1,25 @@
 import * as L from 'leaflet';
 import { cellToBoundary, isValidCell } from 'h3-js';
 import type { FootprintCell, Point, StatMarker } from '../types.ts';
-import { groupPins, nearLongitude } from './map-pins.ts';
+import { groupChargeMode, groupPins, nearLongitude } from './map-pins.ts';
 import { createLeafletMap } from './leaflet-map.ts';
+import { chargePinIcon } from './charge-pin.ts';
 
 export type Selection = {kind: 'drive' | 'charge'; id: number} | null;
 type Pin = {marker: StatMarker; location: L.LatLngTuple};
 
-const pinGlyph = {start: '起', end: '终', charge: 'ϟ'} as const;
 const routeColors = ['#08765e', '#226ca0', '#81609a', '#a25a38'];
 const pinSize = 44;
+
+function groupIcon(markers: StatMarker[], active: boolean, selectedDrive: boolean) {
+  const mode = groupChargeMode(markers);
+  if (mode) return chargePinIcon([mode === 'ac' ? 'ac' : 'other'], markers.length, active);
+  const first = markers[0].kind;
+  const kind = markers.every(marker => marker.kind === first) ? first : 'mixed';
+  const glyph = selectedDrive && kind === 'mixed' ? '起终' : markers.length > 1 ? markers.length : first === 'start' ? '起' : '终';
+  return L.divIcon({className:'stats-map-pin ' + kind + (active ? ' active' : ''), iconSize:[pinSize, pinSize],
+    html:'<span>' + glyph + '</span>'});
+}
 
 export function createStatsMap(host: HTMLElement, callbacks: {
   cell: (time: number) => void;
@@ -43,26 +53,21 @@ export function createStatsMap(host: HTMLElement, callbacks: {
       const first = group.anchor.marker;
       const markers = group.pins.map(pin => pin.marker);
       const multiple = markers.length > 1;
-      const kind = markers.every(marker => marker.kind === first.kind) ? first.kind : 'mixed';
       const active = markers.some(matches);
       const title = multiple ? '查看此处的 ' + markers.length + ' 条记录' : callbacks.markerTitle(first);
-      const selectedEndpoints = active && selected?.kind === 'drive' && kind === 'mixed';
-      const glyph = selectedEndpoints ? '起终' : multiple ? markers.length : pinGlyph[first.kind];
-      const icon = L.divIcon({
-        className: 'stats-map-pin ' + kind + (active ? ' active' : ''), iconSize: [pinSize, pinSize],
-        html: '<span>' + glyph + '</span>'
-      });
-      const symbol = L.marker(group.anchor.location, {icon, title, zIndexOffset: active ? 1000 : 0}).addTo(symbols);
-      const element = symbol.getElement();
-      element?.setAttribute('aria-label', title);
-      const open = () => callbacks.markers(markers, element);
-      symbol.on('click', open);
-      element?.addEventListener('keydown', event => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        event.stopPropagation();
-        open();
-      });
+      const icon = groupIcon(markers, active, active && selected?.kind === 'drive');
+      const symbol = L.marker(group.anchor.location, {icon, title, zIndexOffset: active ? 1000 : 0});
+      const open = () => callbacks.markers(markers, symbol.getElement());
+      symbol.on('click', open).on('add', () => {
+        const element = symbol.getElement();
+        element?.setAttribute('aria-label', title);
+        element?.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          open();
+        });
+      }).addTo(symbols);
     }
   }
 

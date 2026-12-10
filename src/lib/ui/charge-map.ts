@@ -1,6 +1,6 @@
 import * as L from 'leaflet';
 import type {Charge} from '../types.ts';
-import chargePin from './charge-pin.svg';
+import {chargePinIcon} from './charge-pin.ts';
 import {fmt, minutes, modes, updatedAt} from './format.ts';
 import {groupPins, nearLongitude} from './map-pins.ts';
 import {createLeafletMap} from './leaflet-map.ts';
@@ -43,23 +43,9 @@ export function createChargeMap(host: HTMLElement, onDetail: () => void) {
       const charges = group.map(pin => pin.charge);
       const title = charges.length > 1 ? '查看 ' + charges.length + ' 条充电记录' :
         [modes[anchor.charge.mode], anchor.charge.address, updatedAt(anchor.charge.start)].filter(Boolean).join(' · ');
-      const icon = document.createElement('div');
-      icon.className = 'charge-map-symbol';
       const styles = new Set(charges.map(charge => charge.mode === 'ac' ? 'ac' : 'other'));
-      for (const style of styles) {
-        const image = document.createElement('img');
-        image.alt = '';
-        image.src = chargePin;
-        image.className = style;
-        icon.append(image);
-      }
-      if (charges.length > 1) {
-        const count = document.createElement('span');
-        count.textContent = String(charges.length);
-        icon.append(count);
-      }
       const marker = L.marker(anchor.location, {
-        title, icon:L.divIcon({className:'charge-map-pin', iconSize:[44, 35], iconAnchor:[22, 33], popupAnchor:[0, -31], html:icon})
+        title, icon:chargePinIcon(styles, charges.length)
       }).bindPopup(() => popupContent(charges, onDetail), {
         minWidth:170, maxWidth:245, maxHeight:190, autoPanPadding:[12, 16]
       });

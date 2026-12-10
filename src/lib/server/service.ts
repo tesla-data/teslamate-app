@@ -237,7 +237,7 @@ function completedMonth({from,to,timezone}: DataParams) {
   return {year:String(year).padStart(4,'0'),month:String(month).padStart(2,'0'),from,to};
 }
 
-const FOOTPRINT_CACHE_VERSION = 2;
+const FOOTPRINT_CACHE_VERSION = 3;
 type FootprintCache = HistoryCache<DataMap['statsMonthFootprint']> & {version:number;from:number;to:number};
 async function monthFootprint(
   period: NonNullable<ReturnType<typeof completedMonth>>, params: DataParams, refresh: boolean,

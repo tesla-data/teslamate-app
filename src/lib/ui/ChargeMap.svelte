@@ -38,10 +38,6 @@
   .canvas,.message {position:absolute;inset:0;background:var(--map)}
   .message {z-index:500;display:grid;place-items:center;color:var(--muted);font-size:14px}
   .reset {position:absolute;z-index:800;top:10px;right:10px}
-  .canvas :global(.charge-map-symbol) {position:relative;display:flex;justify-content:center}
-  .canvas :global(.charge-map-symbol img) {width:22px;height:30px;max-width:none;flex:none}
-  .canvas :global(.charge-map-symbol img.ac) {filter:grayscale(1)}
-  .canvas :global(.charge-map-symbol span) {position:absolute;top:-8px;right:-2px;min-width:18px;padding:1px 4px;text-align:center;border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 1px 4px #0005;font-weight:700}
   .canvas :global(.leaflet-popup-content-wrapper),.canvas :global(.leaflet-popup-tip) {background:var(--surface);color:var(--ink)}
   .canvas :global(.leaflet-popup-content) {margin:12px 22px 12px 13px}
   .canvas :global(.leaflet-popup-scrolled) {overscroll-behavior:contain}
