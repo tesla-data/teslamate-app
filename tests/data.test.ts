@@ -218,7 +218,7 @@ test('driving history returns twenty records, a precise cursor and full-day tota
   assert.deepEqual(result.drives.map(({day, dayDistance, dayWhPerKm}) => [day, dayDistance, dayWhPerKm]),
     Array.from({length: 20}, () => ['2023-11-15', 58.2, 142.5]));
   assert.match(requests[0].rawSql, /LIMIT 21/);
-  assert.match(requests[0].rawSql, /days AS MATERIALIZED/);
+  assert.match(requests[0].rawSql, /min\(utc_start\).*max\(utc_end\)/);
   assert.equal(result.drives[0].dayAverageOutsideTemperature, 3.5);
   assert.doesNotMatch(requests[0].rawSql, /\bpositions\b/i);
   assert.match(requests[0].rawSql, /avg\(outside_temp_avg\)/i);
@@ -242,7 +242,7 @@ test('charging history queries completed records by their exact ending time and 
   assert.equal(data.chargeDelta[0].lon, 121.5);
   assert.match(requests[0].rawSql, /FROM positions WHERE id = cp\.position_id LIMIT 1/);
   assert.match(requests[0].rawSql, /car_id = 1 AND end_date IS NOT NULL/);
-  assert.doesNotMatch(requests[0].rawSql, /OFFSET|\(end_date, id\) >/);
+  assert.doesNotMatch(requests[0].rawSql, /OFFSET (?!0\b)\d+|\(end_date, id\) >/);
   await queryData('chargeDelta', {car: 1, from: 2000001, id: 51}, source);
   assert.match(requests[1].rawSql, /\(end_date, id\) > \(timestamp 'epoch' \+ interval '2000001 microseconds', 51\)/);
 });

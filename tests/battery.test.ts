@@ -6,7 +6,8 @@ test('battery history seeks the last valid sample per session and keeps sessions
   // SQLite expresses the per-session lateral lookup as a join on the selected sample ID.
   const query = batterySessions(7)
     .replace('LEFT JOIN LATERAL (', 'LEFT JOIN charges r ON r.id = (')
-    .replace('SELECT c.rated_battery_range_km, c.usable_battery_level FROM charges c', 'SELECT c.id FROM charges c')
+    .replace('SELECT rated_battery_range_km, usable_battery_level FROM (', 'SELECT id FROM (')
+    .replace('OFFSET 0', 'LIMIT -1 OFFSET 0')
     .replace(') r ON true', ')')
     .replace('(extract(epoch from s.end_date) * 1000000)::bigint', 's.end_date * 1000000')
     .replace("(extract(epoch from date_trunc('day',s.end_date)) * 1000)::bigint", '0')
@@ -19,7 +20,7 @@ test('battery history seeks the last valid sample per session and keeps sessions
       CREATE TABLE charges(id INTEGER PRIMARY KEY, charging_process_id INT, date INT, rated_battery_range_km REAL, usable_battery_level INT);
       CREATE TABLE positions(id INTEGER PRIMARY KEY, odometer REAL);
       CREATE INDEX charges_date ON charges(date);
-      CREATE INDEX charges_session_date_id ON charges(charging_process_id, date, id);
+      CREATE INDEX charges_session ON charges(charging_process_id);
       INSERT INTO positions VALUES (1, 12000);
       INSERT INTO charging_processes(id,car_id,end_date,charge_energy_added,position_id) VALUES (1,7,10,20,1),(2,7,20,30,NULL),(3,7,30,20,NULL),
         (4,7,NULL,30,NULL),(5,7,40,1,NULL),(6,8,50,40,NULL);
@@ -37,8 +38,8 @@ test('battery history seeks the last valid sample per session and keeps sessions
     ]);
     const plan = db.query<{detail:string}, []>('EXPLAIN QUERY PLAN ' + query).all();
     const steps = plan.map(row => row.detail).join('\n');
-    expect(steps).toContain('SEARCH c USING INDEX charges_session_date_id (charging_process_id=?)');
-    expect(steps).not.toContain('USE TEMP B-TREE');
+    expect(steps).toContain('SEARCH charges USING INDEX charges_session (charging_process_id=?)');
+    expect(steps).not.toContain('USING INDEX charges_date');
   } finally {
     db.close();
   }

@@ -41,51 +41,54 @@ export function driveDetail(car: number, id: number) {
 }
 
 export function driveHistoryRows(car: number, condition: string, paging: string, zone: string) {
-  // Each local day's totals are shared by every drive on the page for that day.
+  // Read each session table once for the page's calendar span, including the
+  // complete first and last local days even when the page ends mid-day.
   return `WITH recent AS (
     ${driveRows(car, condition, paging, ', d.start_date, ' + micros('d.start_date') + ' AS "startMicros"')}
   ), dated AS (
     SELECT recent.*, ((start_date AT TIME ZONE 'UTC') AT TIME ZONE '${zone}')::date AS local_day FROM recent
-  ), days AS MATERIALIZED (
-    SELECT day.local_day, totals.distance, totals.wh_per_km, totals.average_temperature
-    FROM (SELECT DISTINCT local_day FROM dated) day
-    CROSS JOIN LATERAL (
-      SELECT (day.local_day::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC' AS utc_start,
-        ((day.local_day + 1)::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC' AS utc_end
-    ) bounds
-    CROSS JOIN LATERAL (
-      SELECT sum(distance) AS distance,
-        1000 * sum(energy) / nullif(sum(distance) FILTER (WHERE energy IS NOT NULL), 0) AS wh_per_km,
-        avg(outside_temp_avg) AS average_temperature
-      FROM (
-        SELECT d.distance, d.outside_temp_avg,
-          CASE WHEN d.distance > 0 AND c.efficiency > 0
-            AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
-            THEN (d.start_ideal_range_km - d.end_ideal_range_km) * c.efficiency END AS energy
-        FROM drives d JOIN cars c ON c.id = d.car_id
-        WHERE d.car_id = ${car} AND d.end_date IS NOT NULL
-          AND d.start_date >= bounds.utc_start AND d.start_date < bounds.utc_end
-        UNION ALL
-        SELECT NULL, outside_temp_avg, NULL
-        FROM charging_processes
-        WHERE car_id = ${car} AND end_date IS NOT NULL
-          AND start_date >= bounds.utc_start AND start_date < bounds.utc_end
-      ) sessions
-    ) totals
+  ), page_days AS (
+    SELECT DISTINCT local_day, (local_day::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC' AS utc_start,
+      ((local_day + 1)::timestamp AT TIME ZONE '${zone}') AT TIME ZONE 'UTC' AS utc_end FROM dated
+  ), bounds AS (
+    SELECT min(utc_start) AS utc_start, max(utc_end) AS utc_end FROM page_days
+  ), sessions AS MATERIALIZED (
+    SELECT d.start_date, d.distance, d.outside_temp_avg,
+      CASE WHEN d.distance > 0 AND c.efficiency > 0
+        AND d.start_ideal_range_km IS NOT NULL AND d.end_ideal_range_km IS NOT NULL
+        THEN (d.start_ideal_range_km - d.end_ideal_range_km) * c.efficiency END AS energy
+    FROM drives d JOIN cars c ON c.id = d.car_id CROSS JOIN bounds
+    WHERE d.car_id = ${car} AND d.end_date IS NOT NULL
+      AND d.start_date >= bounds.utc_start AND d.start_date < bounds.utc_end
+    UNION ALL
+    SELECT start_date, NULL, outside_temp_avg, NULL
+    FROM charging_processes CROSS JOIN bounds
+    WHERE car_id = ${car} AND end_date IS NOT NULL
+      AND start_date >= bounds.utc_start AND start_date < bounds.utc_end
+  ), days AS (
+    SELECT local_day, sum(distance) AS distance,
+      1000 * sum(energy) / nullif(sum(distance) FILTER (WHERE energy IS NOT NULL), 0) AS wh_per_km,
+      avg(outside_temp_avg) AS average_temperature
+    FROM page_days LEFT JOIN sessions ON start_date >= utc_start AND start_date < utc_end
+    GROUP BY local_day
   ) SELECT dated.*, to_char(dated.local_day, 'YYYY-MM-DD') AS day,
     days.distance AS "dayDistance", days.wh_per_km AS "dayWhPerKm", days.average_temperature AS "dayAverageOutsideTemperature"
   FROM dated JOIN days USING (local_day) ORDER BY dated.start_date DESC, dated.id DESC`;
 }
 
 export function chargerMode(sessionId: 'cp.id' | 's.id' = 'cp.id') {
-  // A positive phase count identifies AC. The fast-charger flag identifies DC.
-  // One representative populated sample avoids joining every sample into a GROUP BY.
+  // Keep the LIMIT outside the session lookup: TeslaMate indexes the session
+  // and date separately. A date-first scan can walk other cars' entire histories.
   return `LEFT JOIN LATERAL (
     SELECT CASE WHEN c.fast_charger_present THEN 'dc'
                 WHEN c.fast_charger_present IS FALSE OR c.charger_phases > 0 THEN 'ac'
                 WHEN c.charger_phases = 0 AND c.charger_power > 0 THEN 'dc' END AS mode
-    FROM charges c WHERE c.charging_process_id = ${sessionId}
-      AND c.charger_power > 0 AND (c.fast_charger_present IS NOT NULL OR c.charger_phases IS NOT NULL)
+    FROM (
+      SELECT id, date, fast_charger_present, charger_phases, charger_power
+      FROM charges WHERE charging_process_id = ${sessionId}
+        AND charger_power > 0 AND (fast_charger_present IS NOT NULL OR charger_phases IS NOT NULL)
+      OFFSET 0
+    ) c
     ORDER BY c.date, c.id LIMIT 1
   ) charger ON true`;
 }
@@ -177,6 +180,7 @@ export function chargePoints(car: number, selection: Selection) {
 export function batterySessions(car: number, cursor?: SessionCursor, before?: number) {
   const boundary = cursor ? `AND ${afterSession(cursor)}` : '';
   const cutoff = before === undefined ? '' : `AND end_date < ${dateAt(before)}`;
+  // OFFSET 0 keeps the session filter below the top-one sort, as in chargerMode.
   return `SELECT s.id, ${micros('s.end_date')} AS "endMicros",
     ${millis("date_trunc('day',s.end_date)")} AS time, s.charge_energy_added AS energy,
     CASE WHEN s.duration_min > 10 AND s.end_battery_level <= 95 THEN
@@ -184,9 +188,11 @@ export function batterySessions(car: number, cursor?: SessionCursor, before?: nu
     END AS efficiency, r.rated_battery_range_km AS "ratedRange", r.usable_battery_level AS soc,
     (SELECT p.odometer FROM positions p WHERE p.id = s.position_id) AS odometer
     FROM charging_processes s LEFT JOIN LATERAL (
-      SELECT c.rated_battery_range_km, c.usable_battery_level FROM charges c WHERE c.charging_process_id = s.id
-        AND c.usable_battery_level > 0 AND c.rated_battery_range_km > 0
-      ORDER BY c.date DESC, c.id DESC LIMIT 1
+      SELECT rated_battery_range_km, usable_battery_level FROM (
+        SELECT id, date, rated_battery_range_km, usable_battery_level FROM charges
+        WHERE charging_process_id = s.id AND usable_battery_level > 0 AND rated_battery_range_km > 0
+        OFFSET 0
+      ) samples ORDER BY date DESC, id DESC LIMIT 1
     ) r ON true
     WHERE s.car_id = ${car} AND s.end_date IS NOT NULL AND s.charge_energy_added > 0 ${boundary} ${cutoff}`;
 }
