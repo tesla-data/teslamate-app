@@ -9,6 +9,7 @@
   export let markers: StatMarker[] = [];
   export let positions: Point[] = [];
   export let selected: Selection = null;
+  export let showUnknownChargeLabel = true;
   export let onCell: (time: number) => void = () => {};
   export let onMarker: (marker: StatMarker) => void = () => {};
   export let onDrive: (id: number) => void = () => {};
@@ -90,7 +91,10 @@
     {#each ['start', 'end'] as kind}
       {#if markers.some(marker => marker.kind === kind)}<span><i class={'dot ' + kind}></i>{kinds[kind as StatMarker['kind']]}</span>{/if}
     {/each}
-    {#each chargeModes as mode}<span><img src={chargePin} class:ac={mode === 'ac'} alt=""/>{mode === 'unknown' ? '充电' : mode.toUpperCase()}</span>{/each}
+    {#each chargeModes as mode}
+      {@const hideLabel = mode === 'unknown' && !showUnknownChargeLabel}
+      <span><img src={chargePin} class:ac={mode === 'ac'} alt={hideLabel ? '充电' : ''}/>{hideLabel ? '' : mode === 'unknown' ? '充电' : mode.toUpperCase()}</span>
+    {/each}
   </div>
 {/if}
 

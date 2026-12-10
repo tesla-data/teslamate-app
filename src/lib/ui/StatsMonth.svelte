@@ -56,7 +56,7 @@
     <section class="tm-panel stats-map-panel">
       <div class="stats-panel-title"><h2>本月足迹</h2></div>
       {#if cells && markers}
-        <StatsMap {cells} {markers} onCell={time => onDay(localDate(time),true)} onMarker={openMarker}/>
+        <StatsMap {cells} {markers} showUnknownChargeLabel={false} onCell={time => onDay(localDate(time),true)} onMarker={openMarker}/>
       {:else}
         <slot name="mapStatus"/>
       {/if}
