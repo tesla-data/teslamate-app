@@ -73,17 +73,17 @@ function driveObservations(car: number, {from,to}: Range, cursor?: Cursor) {
 }
 
 function footprintRows(car: number, {from,to}: Range) {
-  // Pack up to 32 days of compact triples into a single Grafana row. This
+  // Pack up to 32 days of compact buckets into a single Grafana row. This
   // avoids recomputing the monthly GROUP BY for each Grafana result page.
   return `WITH buckets AS (
     SELECT floor(extract(epoch FROM date) / ${FOOTPRINT_BUCKET_SECONDS})::bigint AS bucket,
-      ${micros('max(date)')} AS micros, avg(latitude) AS lat,
+      ${micros('min(date)')} AS first_micros, ${micros('max(date)')} AS micros, avg(latitude) AS lat,
       avg(longitude) + CASE WHEN max(longitude) - min(longitude) > 180
         THEN 360.0 * count(*) FILTER (WHERE longitude < 0) / count(*) ELSE 0 END AS lon
     FROM positions WHERE car_id = ${car} AND ${between('date',from,to)}
       AND ideal_battery_range_km IS NOT NULL AND ${validCoordinates}
     GROUP BY 1
-  ) SELECT coalesce(json_agg(json_build_array(micros, lat::double precision,
+  ) SELECT coalesce(json_agg(json_build_array(first_micros, micros, lat::double precision,
     (CASE WHEN lon > 180 THEN lon - 360 ELSE lon END)::double precision) ORDER BY bucket), '[]'::json)::text AS records
   FROM buckets`;
 }
@@ -107,16 +107,18 @@ function unpack<K extends 'periods' | 'markers' | 'drives' | 'charges'>(tables: 
   }) as RowMap[K];
 }
 function footprint(tables: Record<string,GrafanaRow[]>) {
-  const cells = new Map<string,number>();
+  const cells = new Map<string,{cell:string;firstTime:number;time:number}>();
   for (const row of readRecords(tables,'buckets')) {
-    if (!Array.isArray(row) || row.length !== 3 || !Number.isSafeInteger(row[0]) ||
-        !Number.isFinite(row[1]) || !Number.isFinite(row[2])) throw new DataError(502, 'Grafana 足迹坐标格式无效');
-    const [micros,lat,lon] = row;
+    if (!Array.isArray(row) || row.length !== 4 || !Number.isSafeInteger(row[0]) ||
+        !Number.isSafeInteger(row[1]) || !Number.isFinite(row[2]) || !Number.isFinite(row[3])) throw new DataError(502, 'Grafana 足迹坐标格式无效');
+    const [firstMicros,micros,lat,lon] = row;
     const cell = latLngToCell(lat,lon,8);
     const time = Math.floor(micros / 1000);
-    cells.set(cell,Math.max(time,cells.get(cell) ?? time));
+    const firstTime = Math.floor(firstMicros / 1000);
+    const previous = cells.get(cell);
+    cells.set(cell,{cell,firstTime:Math.min(firstTime,previous?.firstTime ?? firstTime),time:Math.max(time,previous?.time ?? time)});
   }
-  return {cells:Array.from(cells, ([cell,time]) => ({cell,time})), markers:unpack(tables,'markers')};
+  return {cells:Array.from(cells.values()), markers:unpack(tables,'markers')};
 }
 
 type StatsAction = 'statsArchive' | 'statsArchiveAccess' | 'statsMonths' | 'statsMonth' | 'statsMonthDays' | 'statsMonthFootprint' | 'statsDay';

@@ -1,4 +1,4 @@
-import type {Cached, DataAction, DataMap, DataParams, Drive, Vehicle} from '$lib/types.ts';
+import type {Cached, DataAction, DataMap, DataParams, FootprintPart, Drive, Vehicle} from '$lib/types.ts';
 import type { chargeHistory } from './charge-history.ts';
 
 export interface Profile {
@@ -10,17 +10,18 @@ export interface Profile {
 }
 
 export type ShareParams =
+  | {kind:'footprint';car:number;from:number;to:number;timezone:string;all:boolean}
   | {kind: 'drive' | 'charge'; car: number; id: number}
   | {kind: 'day' | 'month'; car: number; from: number; to: number; timezone: string};
 
 type ResponseMap = {
   [A in DataAction]: Cached<DataMap[A]> & {action: A}
-} & { share: {action: 'share'; path: string}; revoke: {action: 'revoke'; ok: true} };
+} & { footprintPart: FootprintPart & {action:'footprintPart'}; share: {action: 'share'; path: string}; revoke: {action: 'revoke'; ok: true} };
 type RequestParams<A> = A extends 'share' ? ShareParams : A extends 'revoke' ? {path: string} :
   A extends 'statsMonth' | 'statsMonthFootprint' ? DataParams & {refresh?:boolean} : DataParams;
 export type ViewAction = typeof nav[number][0];
-export type PageResult = ResponseMap[ViewAction];
-export type DashboardResult = ResponseMap[Exclude<ViewAction,'drives' | 'charges'>];
+export type PageResult = ResponseMap[Exclude<ViewAction,'footprints'>];
+export type DashboardResult = ResponseMap[Exclude<ViewAction,'drives' | 'charges' | 'footprints'>];
 export type ListResult = ResponseMap['drives'] | (ResponseMap['charges'] & ReturnType<typeof chargeHistory> & {hasMore: boolean});
 export type DetailResult = ResponseMap['drive' | 'charge'];
 
@@ -101,7 +102,7 @@ export async function request<A extends keyof ResponseMap>(action: A, connection
 }
 export const modes = {ac:'AC 交流',dc:'DC 直流',unknown:'未知类型'};
 export const nav = [
-  ['overview','车辆概览','overview'], ['stats','行驶统计','chart'], ['drives','最近行程','route'],
+  ['overview','车辆概览','overview'], ['stats','行驶统计','chart'], ['footprints','行驶足迹','route'], ['drives','最近行程','route'],
   ['charges','充电记录','bolt'], ['battery','电池健康','battery'], ['updates','软件更新','updates']
 ] as const;
 

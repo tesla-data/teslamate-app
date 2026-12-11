@@ -6,10 +6,20 @@ import { createLeafletMap } from './leaflet-map.ts';
 import { chargePinIcon } from './charge-pin.ts';
 
 export type Selection = {kind: 'drive' | 'charge'; id: number} | null;
-export type MapCell = {cell: string; time?: number};
-export type MapMarker = StatMarker | (SharedChargeLocation & {kind: 'charge'});
+export type MapCell = {cell: string; firstTime?: number; time?: number};
+export type MapMarker = StatMarker | (SharedChargeLocation & {kind: 'charge'; time?: number});
 type Pin = {marker: MapMarker; location: L.LatLngTuple};
 
+const stamp = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function timePopup(lines: string[]) {
+  const content = document.createElement('div');
+  for (const line of lines) {
+    const row = document.createElement('div');
+    row.textContent = line;
+    content.append(row);
+  }
+  return content;
+}
 const routeColors = ['#08765e', '#226ca0', '#81609a', '#a25a38'];
 const pinSize = 44;
 const minCellTapSize = 44; // CSS pixels on the shorter side of the projected bounds.
@@ -67,7 +77,11 @@ export function createStatsMap(host: HTMLElement, callbacks: {
       const records = callbacks.records;
       const items = records ? markers.filter(marker => 'id' in marker) : [];
       if (!records || !items.length) {
-        L.marker(group.anchor.location, {icon, interactive: false, keyboard: false}).addTo(symbols);
+        const times = markers.flatMap(marker => marker.time == null ? [] : [marker.time]).sort((a,b)=>b-a);
+        const interactive = times.length > 0;
+        const pin = L.marker(group.anchor.location,{icon,interactive,keyboard:interactive,title:interactive ? '查看充电时间' : ''});
+        if (interactive) pin.bindPopup(() => timePopup(times.map(time=>stamp.format(time))),{maxHeight:200});
+        pin.addTo(symbols);
         continue;
       }
       const title = items.length > 1 ? '查看此处的 ' + items.length + ' 条记录' : records.title(items[0]);
@@ -138,11 +152,15 @@ export function createStatsMap(host: HTMLElement, callbacks: {
       return location;
     }
     const selectCell = callbacks.cell;
-    for (const {cell, time} of cells) {
+    for (const {cell, firstTime, time} of cells) {
       if (!isValidCell(cell)) continue;
       const ring = cellToBoundary(cell).map(([lat, lon]) => locate(lat, lon)!);
       const polygon = L.polygon(ring, {renderer, interactive: false, color: '#247e64', weight: 1, fillColor: '#55af81', fillOpacity: 0.5, smoothFactor: 0})
         .addTo(shapes);
+      if (!selectCell && firstTime != null && time != null) {
+        polygon.options.interactive = true;
+        polygon.bindPopup(() => timePopup(['最早 '+stamp.format(firstTime),'最晚 '+stamp.format(time)]));
+      }
       if (!selectCell || time === undefined) continue;
       polygon.on('click', () => selectCell(time));
       const extent = polygon.getBounds();

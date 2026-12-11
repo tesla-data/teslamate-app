@@ -91,7 +91,7 @@ test('month lists avoid the positions query and footprints aggregate 20-second b
   const charge = {kind:'charge', id:12, time:2000, lat:37, lon:-122, label:'车库', mode:'ac'};
   const {source, requests} = fixture({
     periods:[{records:'[]'}], markers:[{records:JSON.stringify([charge])}],
-    buckets:[{records:JSON.stringify([[18000123,37.77594,-122.41795],[47000000,37.77594,-122.41795]])}]
+    buckets:[{records:JSON.stringify([[6000000,18000123,37.77594,-122.41795],[40000000,47000000,37.77594,-122.41795]])}]
   });
   const params = {car:7, from:0, to:60000, timezone:'UTC'};
   assert.deepEqual(await queryData('statsMonthDays', params, source), {days:[]});
@@ -99,7 +99,7 @@ test('month lists avoid the positions query and footprints aggregate 20-second b
 
   const {cells, markers} = await queryData('statsMonthFootprint', params, source);
   assert.deepEqual(markers, [charge]);
-  assert.deepEqual(cells, [{cell:'8828308281fffff', time:47000}]);
+  assert.deepEqual(cells, [{cell:'8828308281fffff', firstTime:6000, time:47000}]);
   assert.deepEqual(requests.map(query=>query.refId), ['markers','buckets']);
   const sql = requests[1].rawSql;
   assert.match(sql, /floor\(extract\(epoch FROM date\) \/ 20\)/i);

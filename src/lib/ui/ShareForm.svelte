@@ -6,16 +6,17 @@
   import {isSharePath} from '$lib/share-path.ts';
   import type {Charge,Drive} from '$lib/types.ts';
   type Target = {kind:'drive';drive:Drive} | {kind:'charge';charge:Charge} |
+    {kind:'footprint';first:string;last:string;all:boolean;timezone:string} |
     {kind:'day';day:string;timezone:string} | {kind:'month';month:string;timezone:string};
   let {connection,car,target}: {connection:Profile;car:number;target:Target} = $props();
   const dialogId = $props.id();
   let dialog: HTMLDialogElement;
   let busy = $state(false), message = $state(''), link = $state(''), copied = $state(false);
-  const titles = {charge:'分享充电',day:'分享日行程',month:'分享月行程',drive:'分享行程'};
+  const titles = {footprint:'分享足迹',charge:'分享充电',day:'分享日行程',month:'分享月行程',drive:'分享行程'};
   const title = $derived(titles[target.kind]);
-  const label = $derived(target.kind==='charge' ? '单次充电' : target.kind==='day' ? target.day :
+  const label = $derived(target.kind==='footprint' ? target.first+' 至 '+target.last : target.kind==='charge' ? '单次充电' : target.kind==='day' ? target.day :
     target.kind==='month' ? target.month : '单次驾驶');
-  const description = $derived(target.kind==='charge' ? (target.charge.address || '充电') + ' · ' + when(target.charge.start) :
+  const description = $derived(target.kind==='footprint' ? label + (target.all ? ' · 全部车辆' : ' · 当前车辆') : target.kind==='charge' ? (target.charge.address || '充电') + ' · ' + when(target.charge.start) :
     target.kind==='day' ? target.day : target.kind==='month' ? target.month :
     (target.drive.from || '起点') + ' → ' + (target.drive.to || '终点') + ' · ' + when(target.drive.start));
   type SavedShare = {path:string; time:number; label:string};
@@ -43,7 +44,8 @@
     if (busy || link) return;
     busy = true; message = ''; link = ''; copied = false;
     try {
-      const params: ShareParams = target.kind==='day' ? {car,kind:'day',timezone:target.timezone,...dayRange(target.day,target.day)} :
+      const params: ShareParams = target.kind==='footprint' ? {car,kind:'footprint',all:target.all,timezone:target.timezone,
+        from:monthRange(target.first).from,to:monthRange(target.last).to} : target.kind==='day' ? {car,kind:'day',timezone:target.timezone,...dayRange(target.day,target.day)} :
         target.kind==='month' ? {car,kind:'month',timezone:target.timezone,...monthRange(target.month)} :
         {car,kind:target.kind,id:target.kind==='drive' ? target.drive.id : target.charge.id};
       const result = await request('share',connection,params,controller.signal);

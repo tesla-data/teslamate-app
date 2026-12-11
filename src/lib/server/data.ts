@@ -67,6 +67,14 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
       FROM cars ORDER BY display_priority ASC, id` });
   }
   const car = integer(raw.car, 'car', 1, 2147483647);
+  if (action === 'footprintStart') {
+    const {footprintStart} = await query({footprintStart:`SELECT ${millis('least(first_position,first_charge)')} AS time
+      FROM (SELECT min(date) AS first_position FROM positions WHERE car_id = ${car}
+        AND ideal_battery_range_km IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180) p
+      CROSS JOIN (SELECT min(cp.start_date) AS first_charge FROM charging_processes cp JOIN positions loc ON loc.id = cp.position_id
+        WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL AND loc.latitude BETWEEN -90 AND 90 AND loc.longitude BETWEEN -180 AND 180) c`});
+    return {time:footprintStart[0]?.time ?? null};
+  }
   if (action === 'statsFootprintAccess') {
     await runQueries({positionsAccess:'SELECT latitude, longitude, date, ideal_battery_range_km FROM positions LIMIT 0'}, source);
     return {ok:true};

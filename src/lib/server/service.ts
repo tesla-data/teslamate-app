@@ -3,9 +3,10 @@ import { historicalBatteryEstimates, summarizeBattery, type BatterySession, type
 import { compareSessions, type SessionCursor } from './session-cursor.ts';
 import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
+import { FootprintAccumulator, publicFootprint } from '../footprint.ts';
 import { isSharePath } from '../share-path.ts';
 
-import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, MonthShareSnapshot, SharedRecord, ShareSnapshot } from '../types.ts';
+import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, MonthShareSnapshot, FootprintPart, SharedRecord, ShareSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
 import type { queryData } from './data.ts';
 import type { UpdateCursor } from './queries.ts';
@@ -23,10 +24,10 @@ type BatteryCache = HistoryCache<DataMap['battery']> & {sessions: BatterySession
 type BatteryRefresh = {cache: BatteryCache} | {cache: BatteryCache | null; error: unknown};
 type UpdatesCache = HistoryCache<DataMap['updates'], UpdateCursor>;
 type PublicAction = Exclude<DataAction, 'trip'>;
-type ServiceResult = Cached<DataMap[PublicAction]> | {path:string} | {ok:true};
+type ServiceResult = FootprintPart | Cached<DataMap[PublicAction]> | {path:string} | {ok:true};
 
 const HOUR = 3600000;
-const publicActions = new Set<string>(['vehicles', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery',
+const publicActions = new Set<string>(['vehicles', 'footprintStart', 'overview', 'drives', 'drive', 'charges', 'charge', 'battery',
   'stats', 'statsMonths', 'statsMonth', 'statsMonthDays', 'statsMonthFootprint', 'statsDay', 'updates', 'positions'] satisfies PublicAction[]);
 const inFlight = new Map<string, Promise<unknown>>();
 
@@ -237,11 +238,11 @@ function calendarMonth({from,to,timezone}: DataParams) {
   return {year:String(year).padStart(4,'0'),month:String(month).padStart(2,'0'),from,to};
 }
 
-const FOOTPRINT_CACHE_VERSION = 3;
+const FOOTPRINT_CACHE_VERSION = 4;
 type FootprintCache = HistoryCache<DataMap['statsMonthFootprint']> & {version:number;from:number;to:number};
 async function monthFootprint(
   period: NonNullable<ReturnType<typeof calendarMonth>>, params: DataParams, refresh: boolean,
-  ctx: ServiceContext, connection: GrafanaSource
+  ctx: ServiceContext, connection: GrafanaSource, checkedCars?: Set<number>
 ) {
   const {year,month,from,to} = period;
   const path = cacheDirectory(connection, params.car) + '/footprints/' + year + '/' + month + '.json';
@@ -249,26 +250,32 @@ async function monthFootprint(
   if (!refresh) {
     const cached = await ctx.store.get<FootprintCache>(path).catch(() => null);
     if (cached?.version === FOOTPRINT_CACHE_VERSION && cached.credential === credential && cached.from === from && cached.to === to &&
+        (cached.savedAt >= to || (Date.now() < to && Date.now() - cached.savedAt < 300_000)) &&
         Array.isArray(cached.value?.cells) && Array.isArray(cached.value?.markers)) {
       // A Grafana token may have been revoked since this month's data was saved.
-      await ctx.query('statsFootprintAccess',{car:params.car},connection);
-      return cached.value;
+      if (!checkedCars?.has(params.car!)) {
+        await ctx.query('statsFootprintAccess',{car:params.car},connection);
+        checkedCars?.add(params.car!);
+      }
+      return {value:cached.value,status:'cached' as const};
     }
   }
   return coalesced(path + '/' + credential + '/' + from + '/' + to, async () => {
+    const savedAt = Date.now();
     const value = await ctx.query('statsMonthFootprint',params,connection);
     // The footprint stays usable if cache storage is temporarily unavailable.
-    await ctx.store.put<FootprintCache>(path,{version:FOOTPRINT_CACHE_VERSION,credential,from,to,value,savedAt:Date.now()}).catch(() => {});
-    return value;
+    const status = await ctx.store.put<FootprintCache>(path,{version:FOOTPRINT_CACHE_VERSION,credential,from,to,value,savedAt}).then(()=> 'saved' as const, ()=> 'unsaved' as const);
+    return {value,status};
   });
 }
 
+export function handleAction(action: 'footprintPart', body: Body, ctx: ServiceContext): Promise<FootprintPart>;
 export function handleAction(action: 'share', body: Body, ctx: ServiceContext): Promise<{path:string}>;
 export function handleAction(action: 'revoke', body: Body, ctx: ServiceContext): Promise<{ok:true}>;
 export function handleAction<A extends PublicAction>(action: A, body: Body, ctx: ServiceContext): Promise<Cached<DataMap[A]>>;
 export function handleAction(action: string, body: Body, ctx: ServiceContext): Promise<ServiceResult>;
 export async function handleAction(action: string, body: Body, ctx: ServiceContext): Promise<ServiceResult> {
-  if (!isPublicAction(action) && action !== 'share' && action !== 'revoke') throw fail(404,'接口不存在');
+  if (!isPublicAction(action) && action !== 'share' && action !== 'footprintPart' && action !== 'revoke') throw fail(404,'接口不存在');
   if (!body || typeof body.url !== 'string' || typeof body.key !== 'string' || !body.key.trim() || /[\r\n]/.test(body.key))
     throw fail(400, '请填写实例 URL 和 API key');
   const connection = {url: body.url.trim().replace(/\/+$/, ''), key: body.key.trim(), fetch: ctx.fetch};
@@ -282,7 +289,7 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     return {ok:true};
   }
   const params = paramsFor(action === 'charges' ? {car:body.car} : body);
-  if ((action.startsWith('stats') || action === 'drives' || action === 'share') && body.timezone != null) {
+  if ((action.startsWith('stats') || action === 'drives' || action === 'footprintPart' || action === 'share') && body.timezone != null) {
     if (typeof body.timezone !== 'string') throw fail(400,'统计时区无效');
     try { params.timezone = new Intl.DateTimeFormat('en',{timeZone:body.timezone}).resolvedOptions().timeZone; }
     catch { throw fail(400,'统计时区无效'); }
@@ -303,7 +310,7 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
   if (action === 'statsMonth' || action === 'statsMonthDays' || action === 'statsMonthFootprint') {
     const period = params.to != null && params.to <= Date.now() ? calendarMonth(params) : null;
     if (period) {
-      if (action === 'statsMonthFootprint') return monthFootprint(period,params,body.refresh === true,ctx,connection);
+      if (action === 'statsMonthFootprint') return (await monthFootprint(period,params,body.refresh === true,ctx,connection)).value;
       const through = startOfCurrentMonth(Date.now(),params.timezone ?? 'UTC');
       const [archive,map] = await Promise.all([
         archivedStats(params,through,ctx,connection),
@@ -311,8 +318,14 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
         ctx.query('statsArchiveAccess',params,connection)
       ]);
       const month = period.year + '-' + period.month + '-';
-      return {days:archive.days.filter(day => day.period.startsWith(month)),...map};
+      return {days:archive.days.filter(day => day.period.startsWith(month)),...map?.value};
     }
+  }
+  if (action === 'footprintPart') {
+    const period = calendarMonth(params);
+    if (!period || period.from > Date.now()) throw fail(400,'请选择有效月份');
+    const {value,status} = await monthFootprint(period,params,false,ctx,connection);
+    return {...publicFootprint(value),status};
   }
   if (action !== 'share') return ctx.query(action, params, connection);
 
@@ -329,13 +342,38 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     const day = sharedDay(from,to,timezone);
     key = directory + '/s/' + day.slice(2).replaceAll('-','') + '.json';
     load = () => daySnapshot(day,{car,from,to,timezone},ctx,connection,directory,identity);
+  } else if (kind === 'footprint' && from != null && to != null) {
+    const zone = timezone ?? 'UTC';
+    if (from !== startOfCurrentMonth(from,zone) || to !== startOfCurrentMonth(to,zone) ||
+        from > Date.now() || startOfCurrentMonth(to-1,zone) > Date.now()) throw fail(400,'请选择完整的月份范围');
+    const monthName = (instant:number) => new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit'}).format(instant);
+    const firstMonth = monthName(from), lastMonth = monthName(to-1);
+    const all = body.all === true;
+    const hash = all ? createHash('md5').update(connection.url + connection.key).digest('hex') : cacheVehicleHash(connection,car);
+    key = 's/' + hash + '/f/' + firstMonth.replace('-','') + '-' + lastMonth.replace('-','');
+    load = async () => {
+      const cars = all ? (await ctx.query('vehicles',{},connection)).vehicles.map(v=>v.id) : [car!];
+      const result = new FootprintAccumulator();
+      const checkedCars = new Set<number>();
+      for (let start=from; start<to;) {
+        const end = startOfCurrentMonth(start + 40*24*HOUR,zone);
+        const range = {from:start,to:end,timezone:zone};
+        const period = calendarMonth(range)!;
+        for (const id of cars) {
+          const {value} = await monthFootprint(period,{...range,car:id},false,ctx,connection,checkedCars);
+          result.add(publicFootprint(value));
+        }
+        start = end;
+      }
+      return {kind:'footprint',firstMonth,lastMonth,...result.snapshot()};
+    };
   } else if (kind === 'month') {
     const period = calendarMonth(params);
     if (!period) throw fail(400, '请选择完整的一个月');
     key = directory + '/f/' + period.year + period.month + '.json';
     load = () => monthSnapshot(period,params,ctx,connection);
   } else throw fail(400, '分享范围无效');
-  const updateSnapshot = kind === 'day' || kind === 'month';
+  const updateSnapshot = kind === 'day' || kind === 'month' || kind === 'footprint';
   const entry = await ctx.store.get<ShareRecord>(key);
   if (entry && entry.owner !== identity) throw fail(409,'此分享地址已被其他连接使用');
   if (!entry || updateSnapshot) {
@@ -386,7 +424,7 @@ async function monthSnapshot(period: NonNullable<ReturnType<typeof calendarMonth
   const month = period.year + '-' + period.month;
   const [{months}, {cells,markers}] = await Promise.all([
     ctx.query('statsMonths',params,connection),
-    period.to <= Date.now() ? monthFootprint(period,params,false,ctx,connection) :
+    period.to <= Date.now() ? monthFootprint(period,params,false,ctx,connection).then(result=>result.value) :
       ctx.query('statsMonthFootprint',params,connection)
   ]);
   const row = months.find(row => row.period === month);

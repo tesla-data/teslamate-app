@@ -537,3 +537,38 @@ test('battery persists session inputs and refreshes from the last completed char
   status = 403;
   await expect(handleAction('battery', base, service)).rejects.toThrow('权限不足');
 });
+
+test('range footprints reuse monthly cache and share merged visits and charge times for the selected scope', async () => {
+  const ctx = fixture();
+  const january = Date.UTC(2025,0), february = Date.UTC(2025,1), march = Date.UTC(2025,2);
+  const input = {...base,from:january,to:february,timezone:'UTC'};
+  const cell = '8828308281fffff';
+  const service = {...ctx, query:(async (action,params) => {
+    ctx.calls.push(action);
+    if (action === 'vehicles') return {vehicles:[{id:1},{id:2}]};
+    if (action === 'statsFootprintAccess') return {ok:true};
+    if (action !== 'statsMonthFootprint') throw Error(action);
+    const time = params.from! + params.car!*1000;
+    const marker = {time,lat:37,lon:-122,id:42,label:'private location'};
+    return {cells:[{cell,firstTime:time-100,time}],markers:[
+      {...marker,kind:'start'},{...marker,kind:'charge',mode:'dc'}
+    ]};
+  }) as ServiceContext['query']};
+  expect((await handleAction('footprintPart',input,service)).status).toBe('saved');
+  expect((await handleAction('footprintPart',input,service)).status).toBe('cached');
+  const single = await handleAction('share',{...input,kind:'footprint',to:march},service);
+  expect(single.path).toBe('/s/4de5476ea2615c7beb8dc48f22e4b14b/f/202501-202502');
+  const all = await handleAction('share',{...input,kind:'footprint',all:true,to:march},service);
+  const hash = new Bun.CryptoHasher('md5').update('https://example.org/grafana' + base.key).digest('hex');
+  expect(all.path).toBe('/s/'+hash+'/f/202501-202502');
+  const share = await readShare(all.path,ctx.store);
+  if (share?.kind !== 'footprint') throw Error('Missing footprint');
+  expect(share.cells).toEqual([{cell,firstTime:january+900,time:february+2000}]);
+  expect(share.charges).toEqual([january+1000,january+2000,february+1000,february+2000]
+    .map(time=>({lat:37,lon:-122,mode:'dc',time} as const)));
+  expect(ctx.calls.filter(action=>action==='statsMonthFootprint')).toHaveLength(4);
+  await expect(handleAction('share',{...input,kind:'footprint',from:january+1},service)).rejects.toMatchObject({status:400});
+  await handleAction('revoke',{...base,path:all.path},service);
+  expect(await readShare(all.path,ctx.store)).toBeNull();
+  expect(await readShare(single.path,ctx.store)).toBeTruthy();
+});

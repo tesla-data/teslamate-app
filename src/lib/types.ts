@@ -118,7 +118,13 @@ export interface MonthShareSnapshot {
   cells: string[];
   charges: SharedChargeLocation[];
 }
-export type ShareSnapshot = SharedRecord | DayShareSnapshot | MonthShareSnapshot;
+export interface TimedFootprint {
+  cells: FootprintCell[];
+  charges: (SharedChargeLocation & {time:number})[];
+}
+export type FootprintPart = TimedFootprint & {status:'cached'|'saved'|'unsaved'};
+export type FootprintShare = TimedFootprint & {kind:'footprint'; firstMonth:string; lastMonth:string};
+export type ShareSnapshot = FootprintShare | SharedRecord | DayShareSnapshot | MonthShareSnapshot;
 
 export interface VehicleStateInterval { state: string; start: number; end: number }
 export interface VehicleStateHistory { from: number; to: number; intervals: VehicleStateInterval[] }
@@ -168,7 +174,7 @@ export interface PeriodStat {
   averageOutsideTemperature: number | null;
 }
 export type PeriodSummary = Pick<PeriodStat, 'distance' | 'duration' | 'chargeEnergy' | 'whPerKm' | 'averageOutsideTemperature'>;
-export interface FootprintCell { cell: string; time: number }
+export interface FootprintCell { cell: string; firstTime: number; time: number }
 export interface StatMarker {
   kind: 'start' | 'end' | 'charge';
   mode?: ChargeMode;
@@ -192,6 +198,7 @@ export interface PageInfo { hasMore: boolean; page: number }
 export interface CacheMeta { stale: boolean; savedAt: number }
 export type Cached<T> = T & { _cache?: CacheMeta };
 export interface DataMap {
+  footprintStart: {time:number|null};
   vehicles: { vehicles: Vehicle[] };
   overview: OverviewData;
   drives: PageInfo & { drives: DriveHistoryRow[]; next?: {before: number; id: number} };

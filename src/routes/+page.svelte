@@ -2,6 +2,7 @@
   import {onMount} from 'svelte';
   import Settings from '$lib/ui/Settings.svelte';
   import Records from '$lib/ui/Records.svelte';
+  import FootprintExplorer from '$lib/ui/FootprintExplorer.svelte';
   import Dashboard from '$lib/ui/Dashboard.svelte';
   import ShareForm from '$lib/ui/ShareForm.svelte';
   import Icon from '$lib/ui/Icon.svelte';
@@ -182,7 +183,7 @@
     chargeLimit=CHARGE_BATCH_SIZE; recentCharges=[]; recentChargeCache=undefined;
     if (view!=='stats') statsLoading=false;
     if (!connection || view==='settings' || !car) return;
-    if (view==='stats') {statsRevision++; return}
+    if (view==='stats' || view==='footprints') {statsRevision++; return}
     const profile = connection;
     const vehicleId = car;
     if (view==='overview') data=loadOverview(profile.id,vehicleId);
@@ -289,6 +290,10 @@
       {#if !ready}<div class="tm-msg" role="status">{connecting?'正在连接已保存的实例…':'读取浏览器配置中…'}</div>
       {:else if !connection || car===null || view==='settings'}
         <Settings {profiles} {showFullVin} {setShowFullVin} {hideShortDrives} {setHideShortDrives} selected={connection?.id || ''} busy={connecting} onConnect={connect} onSelect={connect} onRemove={remove}/>
+      {:else if view==='footprints'}
+        {#key JSON.stringify([connection.id,connection.url,connection.key,car])}
+          <FootprintExplorer {connection} {car} {vehicles} revision={statsRevision}/>
+        {/key}
       {:else if view==='stats'}
         {#await import('$lib/ui/StatsExplorer.svelte')}
           <section class="tm-panel" role="status">正在打开行驶统计…</section>

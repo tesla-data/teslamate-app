@@ -2,6 +2,7 @@
   import TripView from '$lib/ui/TripView.svelte';
   import ChargeDetail from '$lib/ui/ChargeDetail.svelte';
   import SharedDay from '$lib/ui/SharedDay.svelte';
+  import FootprintMap from '$lib/ui/FootprintMap.svelte';
   import StatsMap from '$lib/ui/StatsMap.svelte';
   import StatsPeriodHeader from '$lib/ui/StatsPeriodHeader.svelte';
   import {monthLabel} from '$lib/ui/stats-route.ts';
@@ -9,7 +10,7 @@
   import '$lib/ui/stats-layout.css';
   import type { PageData } from './$types';
   export let data: PageData;
-  const titles = {charge:'充电分享',day:'日行程分享',month:'月行程分享',drive:'行程分享'};
+  const titles = {footprint:'行驶足迹分享',charge:'充电分享',day:'日行程分享',month:'月行程分享',drive:'行程分享'};
   $: snapshot = data.snapshot;
   $: title = titles[snapshot.kind];
 </script>
@@ -20,6 +21,11 @@
     <div class="tm-stack"><ChargeDetail detail={snapshot}/></div>
   {:else if snapshot.kind==='day'}
     {#key snapshot.day}<SharedDay {snapshot} record={data.record}/>{/key}
+  {:else if snapshot.kind==='footprint'}
+    <section class="tm-panel">
+      <h2>行驶足迹 · {monthLabel(snapshot.firstMonth)} 至 {monthLabel(snapshot.lastMonth)}</h2>
+      <FootprintMap footprint={snapshot}/>
+    </section>
   {:else if snapshot.kind==='month'}
     <div class="tm-stack">
       <StatsPeriodHeader title={monthLabel(snapshot.month)} summary={snapshot.summary}/>
