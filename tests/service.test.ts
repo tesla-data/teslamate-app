@@ -545,6 +545,7 @@ test('range footprints reuse monthly cache and share merged visits and charge ti
   const cell = '8828308281fffff';
   const service = {...ctx, query:(async (action,params) => {
     ctx.calls.push(action);
+    if (action === 'footprintStart') return {time:january,endTime:march-1};
     if (action === 'vehicles') return {vehicles:[{id:1},{id:2}]};
     if (action === 'statsFootprintAccess') return {ok:true};
     if (action !== 'statsMonthFootprint') throw Error(action);
@@ -571,4 +572,24 @@ test('range footprints reuse monthly cache and share merged visits and charge ti
   await handleAction('revoke',{...base,path:all.path},service);
   expect(await readShare(all.path,ctx.store)).toBeNull();
   expect(await readShare(single.path,ctx.store)).toBeTruthy();
+});
+
+test('all-vehicle footprint shares skip months outside each vehicle data range and vehicles with no data', async () => {
+  const ctx = fixture();
+  const january = Date.UTC(2025,0), february = Date.UTC(2025,1), march = Date.UTC(2025,2), april = Date.UTC(2025,3);
+  const requests: {car:number|undefined;from:number|undefined;to:number|undefined}[] = [];
+  const service = {...ctx, query:(async (action,params) => {
+    if (action === 'vehicles') return {vehicles:[{id:1},{id:2},{id:3}]};
+    if (action === 'footprintStart') {
+      if (params.car === 1) return {time:january+1000,endTime:february-1};
+      if (params.car === 2) return {time:march,endTime:march+1000};
+      return {time:null,endTime:null};
+    }
+    if (action !== 'statsMonthFootprint') throw Error(action);
+    requests.push({car:params.car,from:params.from,to:params.to});
+    return {cells:[],markers:[]};
+  }) as ServiceContext['query']};
+  await handleAction('share',{...base,kind:'footprint',all:true,from:january,to:april,timezone:'UTC'},service);
+  expect(requests).toEqual([{car:1,from:january,to:february},{car:2,from:march,to:april}]);
+  expect([...ctx.files.keys()].filter(path=>path.includes('/footprints/'))).toHaveLength(2);
 });

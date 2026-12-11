@@ -3,7 +3,7 @@ import { historicalBatteryEstimates, summarizeBattery, type BatterySession, type
 import { compareSessions, type SessionCursor } from './session-cursor.ts';
 import { DataError } from './errors.ts';
 import { digest } from './digest.ts';
-import { FootprintAccumulator, publicFootprint } from '../footprint.ts';
+import { FootprintAccumulator, publicFootprint, footprintOverlaps } from '../footprint.ts';
 import { isSharePath } from '../share-path.ts';
 
 import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, MonthShareSnapshot, FootprintPart, SharedRecord, ShareSnapshot } from '../types.ts';
@@ -353,13 +353,18 @@ export async function handleAction(action: string, body: Body, ctx: ServiceConte
     key = 's/' + hash + '/f/' + firstMonth.replace('-','') + '-' + lastMonth.replace('-','');
     load = async () => {
       const cars = all ? (await ctx.query('vehicles',{},connection)).vehicles.map(v=>v.id) : [car!];
+      const boundsByCar = [];
+      for (const id of cars) {
+        boundsByCar.push({id,bounds:await ctx.query('footprintStart',{car:id},connection)});
+      }
       const result = new FootprintAccumulator();
       const checkedCars = new Set<number>();
       for (let start=from; start<to;) {
         const end = startOfCurrentMonth(start + 40*24*HOUR,zone);
         const range = {from:start,to:end,timezone:zone};
         const period = calendarMonth(range)!;
-        for (const id of cars) {
+        for (const {id,bounds} of boundsByCar) {
+          if (!footprintOverlaps(bounds,start,end)) continue;
           const {value} = await monthFootprint(period,{...range,car:id},false,ctx,connection,checkedCars);
           result.add(publicFootprint(value));
         }

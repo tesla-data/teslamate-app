@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type {TimedFootprint,Vehicle} from '../types.ts';
-  import {FootprintAccumulator} from '../footprint.ts';
+  import type {DataMap,TimedFootprint,Vehicle} from '../types.ts';
+  import {FootprintAccumulator,footprintOverlaps} from '../footprint.ts';
   import {request, messageOf, type Profile} from './format.ts';
   import {monthRange} from './stats-route.ts';
   import FootprintMap from './FootprintMap.svelte';
@@ -13,6 +13,7 @@
   const current = indexOf(new Date());
   let chosenRange = false;
   let all = $state(false), retry = $state(0);
+  let vehicleBounds = $state.raw<{id:number;bounds:DataMap['footprintStart']}[]>([]);
   let earliest = $state<number|null>(null);
   let first = $state(current-5), last = $state(current);
   let completed = $state(0), total = $state(0), saved = $state(0), cached = $state(0), unsaved = $state(0);
@@ -27,13 +28,17 @@
     earliest = null; total = 0; footprint = null; error = ''; progress = '正在读取最早月份…';
     (async()=>{
       let min = current;
+      const boundsByCar = [];
       for (const id of selected) {
-        const {time} = await request('footprintStart',profile,{car:id},controller.signal);
+        const bounds = await request('footprintStart',profile,{car:id},controller.signal);
+        boundsByCar.push({id,bounds});
+        const {time} = bounds;
         if (time != null) min = Math.min(min,indexOf(new Date(time)));
       }
       if (controller.signal.aborted) return;
       first = Math.max(min,chosenRange ? first : current-5);
       last = Math.max(first,last);
+      vehicleBounds = boundsByCar;
       earliest = min;
     })().catch(reason=>{if (!controller.signal.aborted) {error = messageOf(reason); progress = '';}});
     return ()=>controller.abort();
@@ -41,27 +46,32 @@
 
   $effect(()=>{
     if (earliest === null) return;
-    const start=first, end=last, selected=ids, profile=connection;
+    const start=first, end=last, selected=vehicleBounds, profile=connection;
+    const jobs: {id:number;month:string;range:ReturnType<typeof monthRange>}[] = [];
+    for (let i=start;i<=end;i++) {
+      const month = monthAt(i);
+      const range = monthRange(month);
+      for (const {id,bounds} of selected) {
+        if (footprintOverlaps(bounds,range.from,range.to)) jobs.push({id,month,range});
+      }
+    }
     const controller = new AbortController();
     footprint = null; error = '';
-    total = (end-start+1)*selected.length;
+    total = jobs.length;
     completed = 0; saved = 0; cached = 0; unsaved = 0;
     progress = '正在准备足迹…';
     async function load() {
       const result = new FootprintAccumulator();
-      for (let i=start;i<=end;i++) {
-        const month = monthAt(i);
-        for (const id of selected) {
-          if (controller.signal.aborted) return;
-          progress = '正在读取或补齐足迹缓存 · '+month+' · '+(vehicles.find(v=>v.id===id)?.name ?? id);
-          const part = await request('footprintPart',profile,{car:id,timezone,...monthRange(month)},controller.signal);
-          if (controller.signal.aborted) return;
-          result.add(part);
-          completed++;
-          if (part.status === 'cached') cached++;
-          else if (part.status === 'saved') saved++;
-          else unsaved++;
-        }
+      for (const {id,month,range} of jobs) {
+        if (controller.signal.aborted) return;
+        progress = '正在读取或补齐足迹缓存 · '+month+' · '+(vehicles.find(v=>v.id===id)?.name ?? id);
+        const part = await request('footprintPart',profile,{car:id,timezone,...range},controller.signal);
+        if (controller.signal.aborted) return;
+        result.add(part);
+        completed++;
+        if (part.status === 'cached') cached++;
+        else if (part.status === 'saved') saved++;
+        else unsaved++;
       }
       if (!controller.signal.aborted) {footprint = result.snapshot(); progress = '';}
     }

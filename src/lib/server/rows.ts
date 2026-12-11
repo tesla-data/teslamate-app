@@ -59,7 +59,7 @@ const marker = projection({kind:(value): StatMarker['kind'] => {
     throw new DataError(502, 'Grafana 地图标记类型无效');
   }, id:number, time:number, lat:number, lon:number, label:text});
 export const projections = {
-  footprintStart: projection({time:nullableNumber}),
+  footprintStart: projection({time:nullableNumber, endTime:nullableNumber}),
   periods: projection({ period:text, drives:number, distance:number, duration:number, charges:number,
     chargeEnergy:nullableNumber, whPerKm:nullableNumber, averageOutsideTemperature:nullableNumber }),
   markers: (row: GrafanaRow): StatMarker => row.mode == null ? marker(row) : {...marker(row), mode:mode(row.mode)},

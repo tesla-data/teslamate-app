@@ -198,7 +198,7 @@ export interface PageInfo { hasMore: boolean; page: number }
 export interface CacheMeta { stale: boolean; savedAt: number }
 export type Cached<T> = T & { _cache?: CacheMeta };
 export interface DataMap {
-  footprintStart: {time:number|null};
+  footprintStart: {time:number|null; endTime:number|null};
   vehicles: { vehicles: Vehicle[] };
   overview: OverviewData;
   drives: PageInfo & { drives: DriveHistoryRow[]; next?: {before: number; id: number} };

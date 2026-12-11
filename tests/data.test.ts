@@ -401,3 +401,17 @@ test('malformed required numeric fields from Grafana are rejected at the boundar
   const {source} = fixture({vehicles:[{id:'invalid',name:'Test',model:null}]});
   await assert.rejects(queryData('vehicles', {}, source), {status: 502});
 });
+
+test('footprint bounds include the first and last position or completed charge', async () => {
+  const {source,requests} = fixture({footprintStart:[{time:'1000',endTime:'9000'}]});
+  assert.deepEqual(await queryData('footprintStart',{car:7},source),{time:1000,endTime:9000});
+  const sql = requests[0].rawSql;
+  assert.match(sql,/least\(first_position,first_charge\)/);
+  assert.match(sql,/greatest\(last_position,last_charge\)/);
+  assert.match(sql,/min\(date\).*max\(date\)/);
+  assert.match(sql,/min\(cp.start_date\).*max\(cp.start_date\)/);
+  assert.match(sql,/cp.end_date IS NOT NULL/);
+  assert.match(sql,/car_id = 7/);
+  const empty = fixture({footprintStart:[{time:null,endTime:null}]});
+  assert.deepEqual(await queryData('footprintStart',{car:7},empty.source),{time:null,endTime:null});
+});

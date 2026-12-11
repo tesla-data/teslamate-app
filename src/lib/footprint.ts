@@ -25,3 +25,8 @@ export class FootprintAccumulator {
     return {cells:[...this.cells.values()],charges:this.charges};
   }
 }
+
+// Data endpoints are inclusive, while query intervals exclude their upper bound.
+export function footprintOverlaps(bounds: DataMap['footprintStart'], from: number, to: number) {
+  return bounds.time != null && bounds.endTime != null && bounds.time < to && bounds.endTime >= from;
+}
