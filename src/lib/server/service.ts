@@ -6,7 +6,7 @@ import { digest } from './digest.ts';
 import { FootprintAccumulator, publicFootprint, footprintOverlaps } from '../footprint.ts';
 import { isSharePath } from '../share-path.ts';
 
-import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, MonthShareSnapshot, FootprintPart, SharedRecord, ShareSnapshot } from '../types.ts';
+import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, MonthShareSnapshot, FootprintPart, FootprintTotals, SharedRecord, ShareSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
 import type { queryData } from './data.ts';
 import type { UpdateCursor } from './queries.ts';
@@ -239,7 +239,7 @@ function calendarMonth({from,to,timezone}: DataParams) {
 }
 
 const FOOTPRINT_CACHE_VERSION = 4;
-type FootprintCache = HistoryCache<DataMap['statsMonthFootprint']> & {version:number;from:number;to:number};
+type FootprintCache = HistoryCache<Omit<DataMap['statsMonthFootprint'],'totals'> & {totals?:FootprintTotals}> & {version:number;from:number;to:number};
 async function monthFootprint(
   period: NonNullable<ReturnType<typeof calendarMonth>>, params: DataParams, refresh: boolean,
   ctx: ServiceContext, connection: GrafanaSource, checkedCars?: Set<number>
@@ -247,26 +247,40 @@ async function monthFootprint(
   const {year,month,from,to} = period;
   const path = cacheDirectory(connection, params.car) + '/footprints/' + year + '/' + month + '.json';
   const credential = await digest([connection.url,params.car,connection.key]);
-  if (!refresh) {
+  const readCache = async () => {
     const cached = await ctx.store.get<FootprintCache>(path).catch(() => null);
-    if (cached?.version === FOOTPRINT_CACHE_VERSION && cached.credential === credential && cached.from === from && cached.to === to &&
-        (cached.savedAt >= to || (Date.now() < to && Date.now() - cached.savedAt < 300_000)) &&
-        Array.isArray(cached.value?.cells) && Array.isArray(cached.value?.markers)) {
+    return cached?.version === FOOTPRINT_CACHE_VERSION && cached.credential === credential && cached.from === from && cached.to === to &&
+      (cached.savedAt >= to || (Date.now() < to && Date.now() - cached.savedAt < 300_000)) &&
+      Array.isArray(cached.value?.cells) && Array.isArray(cached.value?.markers) ? cached : null;
+  };
+  const load = (backfill = false) => coalesced(path + '/' + credential + '/' + from + '/' + to, async () => {
+    const cached = backfill ? await readCache() : null;
+    const totals = cached?.value.totals;
+    if (cached && totals) return {value:{...cached.value,totals},status:'cached' as const,reusedMap:true};
+    const savedAt = cached?.savedAt ?? Date.now();
+    const value = cached ? {...cached.value,totals:await ctx.query('statsFootprintTotals',params,connection)} :
+      await ctx.query('statsMonthFootprint',params,connection);
+    // The footprint stays usable if cache storage is temporarily unavailable.
+    const status = await ctx.store.put<FootprintCache>(path,{version:FOOTPRINT_CACHE_VERSION,credential,from,to,value,savedAt})
+      .then(()=> cached ? 'cached' as const : 'saved' as const, ()=> 'unsaved' as const);
+    return {value,status,reusedMap:cached !== null};
+  });
+  if (!refresh) {
+    const cached = await readCache();
+    if (cached) {
       // A Grafana token may have been revoked since this month's data was saved.
       if (!checkedCars?.has(params.car!)) {
         await ctx.query('statsFootprintAccess',{car:params.car},connection);
         checkedCars?.add(params.car!);
       }
-      return {value:cached.value,status:'cached' as const};
+      const {totals} = cached.value;
+      if (!totals) return load(true);
+      return {value:{...cached.value,totals},status:'cached' as const};
     }
   }
-  return coalesced(path + '/' + credential + '/' + from + '/' + to, async () => {
-    const savedAt = Date.now();
-    const value = await ctx.query('statsMonthFootprint',params,connection);
-    // The footprint stays usable if cache storage is temporarily unavailable.
-    const status = await ctx.store.put<FootprintCache>(path,{version:FOOTPRINT_CACHE_VERSION,credential,from,to,value,savedAt}).then(()=> 'saved' as const, ()=> 'unsaved' as const);
-    return {value,status};
-  });
+  const result = await load();
+  // An explicit refresh still rebuilds the map if it joined an older cache's totals backfill.
+  return refresh && result.reusedMap ? load() : result;
 }
 
 export function handleAction(action: 'footprintPart', body: Body, ctx: ServiceContext): Promise<FootprintPart>;

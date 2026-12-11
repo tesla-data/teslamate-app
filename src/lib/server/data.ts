@@ -17,6 +17,7 @@ export type QueryMap = Omit<DataMap, 'charges'> & {
   statsArchive: DataMap['statsMonths'] & DataMap['statsMonthDays'];
   statsArchiveAccess: {ok:true};
   statsFootprintAccess: {ok:true};
+  statsFootprintTotals: DataMap['statsMonthFootprint']['totals'];
   batteryDelta: Pick<RowMap, 'battery' | 'latest'>;
   chargeDelta: Pick<RowMap, 'chargeDelta'>;
   updateDelta: {updates: UpdateRow[]};
@@ -34,7 +35,7 @@ function integer(value: unknown, name: string, min: number, max: number): number
 
 function readRange(raw: DataParams, action: QueryAction) {
   const now = Date.now();
-  const explicit = ['positions', 'trip', 'statsMonth', 'statsMonthDays', 'statsMonthFootprint', 'statsDay'].includes(action);
+  const explicit = ['positions', 'trip', 'statsMonth', 'statsMonthDays', 'statsMonthFootprint', 'statsFootprintTotals', 'statsDay'].includes(action);
   const from = integer(raw.from ?? (explicit ? undefined : 0), 'from', 0, maxTime);
   const to = integer(raw.to ?? (explicit ? undefined : now), 'to', 1, maxTime);
   if (to <= from) throw new DataError(400, '结束时间须晚于开始时间');
@@ -68,16 +69,22 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
   }
   const car = integer(raw.car, 'car', 1, 2147483647);
   if (action === 'footprintStart') {
-    const {footprintStart} = await query({footprintStart:`SELECT ${millis('least(first_position,first_charge)')} AS time,
-      ${millis('greatest(last_position,last_charge)')} AS "endTime"
+    const {footprintStart} = await query({footprintStart:`SELECT ${millis('least(first_position,first_drive,first_charge)')} AS time,
+      ${millis('greatest(last_position,last_drive,last_charge)')} AS "endTime"
       FROM (SELECT min(date) AS first_position, max(date) AS last_position FROM positions WHERE car_id = ${car}
         AND ideal_battery_range_km IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180) p
-      CROSS JOIN (SELECT min(cp.start_date) AS first_charge, max(cp.start_date) AS last_charge FROM charging_processes cp JOIN positions loc ON loc.id = cp.position_id
-        WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL AND loc.latitude BETWEEN -90 AND 90 AND loc.longitude BETWEEN -180 AND 180) c`});
+      CROSS JOIN (SELECT min(start_date) AS first_drive, max(start_date) AS last_drive FROM drives
+        WHERE car_id = ${car} AND end_date IS NOT NULL) d
+      CROSS JOIN (SELECT min(start_date) AS first_charge, max(start_date) AS last_charge FROM charging_processes
+        WHERE car_id = ${car} AND end_date IS NOT NULL) c`});
     return {time:footprintStart[0]?.time ?? null, endTime:footprintStart[0]?.endTime ?? null};
   }
   if (action === 'statsFootprintAccess') {
-    await runQueries({positionsAccess:'SELECT latitude, longitude, date, ideal_battery_range_km FROM positions LIMIT 0'}, source);
+    await runQueries({
+      positionsAccess:'SELECT latitude, longitude, date, ideal_battery_range_km FROM positions LIMIT 0',
+      drivesAccess:'SELECT car_id, start_date, end_date, distance FROM drives LIMIT 0',
+      chargesAccess:'SELECT car_id, start_date, end_date FROM charging_processes LIMIT 0'
+    }, source);
     return {ok:true};
   }
   if (action === 'overview') {
@@ -143,8 +150,8 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
   }
   const range = readRange(raw, action);
   if (action === 'statsArchive' || action === 'statsArchiveAccess' || action === 'statsMonths' || action === 'statsMonth' || action === 'statsMonthDays' ||
-      action === 'statsMonthFootprint' || action === 'statsDay') {
-    if ((action === 'statsMonth' || action === 'statsMonthDays' || action === 'statsMonthFootprint') && range.to - range.from > 32 * DAY) {
+      action === 'statsMonthFootprint' || action === 'statsFootprintTotals' || action === 'statsDay') {
+    if (['statsMonth', 'statsMonthDays', 'statsMonthFootprint', 'statsFootprintTotals'].includes(action) && range.to - range.from > 32 * DAY) {
       throw new DataError(400,'月度统计的时间范围不能超过 32 天');
     }
     const zone = raw.timezone ?? 'UTC';

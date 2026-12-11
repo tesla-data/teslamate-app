@@ -121,9 +121,13 @@ export interface MonthShareSnapshot {
 export interface TimedFootprint {
   cells: FootprintCell[];
   charges: (SharedChargeLocation & {time:number})[];
+  totals: FootprintTotals;
 }
+export type FootprintTotals = Pick<PeriodStat, 'distance' | 'charges'>;
 export type FootprintPart = TimedFootprint & {status:'cached'|'saved'|'unsaved'};
-export type FootprintShare = TimedFootprint & {kind:'footprint'; firstMonth:string; lastMonth:string};
+export type FootprintShare = Omit<TimedFootprint,'totals'> & {
+  kind:'footprint'; firstMonth:string; lastMonth:string; totals?:FootprintTotals;
+};
 export type ShareSnapshot = FootprintShare | SharedRecord | DayShareSnapshot | MonthShareSnapshot;
 
 export interface VehicleStateInterval { state: string; start: number; end: number }
@@ -218,7 +222,7 @@ export interface DataMap {
   stats: { drives: number; distance: number; duration: number; energy: number; days: DayStat[] };
   statsMonths: { months: PeriodStat[] };
   statsMonthDays: { days: PeriodStat[] };
-  statsMonthFootprint: { cells: FootprintCell[]; markers: StatMarker[] };
+  statsMonthFootprint: { cells: FootprintCell[]; markers: StatMarker[]; totals: FootprintTotals };
   statsMonth: DataMap['statsMonthDays'] & DataMap['statsMonthFootprint'];
   statsDay: { positions: Point[]; drives: Drive[]; charges: Charge[]; markers: StatMarker[] };
   updates: { updates: SoftwareUpdate[] };

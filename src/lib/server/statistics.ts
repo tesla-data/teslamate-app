@@ -88,6 +88,12 @@ function footprintRows(car: number, {from,to}: Range) {
   FROM buckets`;
 }
 
+function footprintTotalsRows(car: number, {from,to}: Range) {
+  const sessions = `car_id = ${car} AND end_date IS NOT NULL AND ${between('start_date',from,to)}`;
+  return `SELECT (SELECT coalesce(sum(distance), 0) FROM drives WHERE ${sessions}) AS distance,
+    (SELECT count(*) FROM charging_processes WHERE ${sessions}) AS charges`;
+}
+
 // Small record sets travel as a single table field so Grafana cannot truncate a
 // month of markers or a calendar independently of the paginated GPS observations.
 function records(sql: string) {
@@ -118,10 +124,11 @@ function footprint(tables: Record<string,GrafanaRow[]>) {
     const previous = cells.get(cell);
     cells.set(cell,{cell,firstTime:Math.min(firstTime,previous?.firstTime ?? firstTime),time:Math.max(time,previous?.time ?? time)});
   }
-  return {cells:Array.from(cells.values()), markers:unpack(tables,'markers')};
+  return {cells:Array.from(cells.values()), markers:unpack(tables,'markers'),
+    totals:projections.footprintTotals(tables.footprintTotals[0] ?? {})};
 }
 
-type StatsAction = 'statsArchive' | 'statsArchiveAccess' | 'statsMonths' | 'statsMonth' | 'statsMonthDays' | 'statsMonthFootprint' | 'statsDay';
+type StatsAction = 'statsArchive' | 'statsArchiveAccess' | 'statsMonths' | 'statsMonth' | 'statsMonthDays' | 'statsMonthFootprint' | 'statsFootprintTotals' | 'statsDay';
 
 export async function statistics(action: StatsAction, car: number, range: Range, zone: string, source: GrafanaSource) {
   const query = await connectGrafana(source);
@@ -139,11 +146,15 @@ export async function statistics(action: StatsAction, car: number, range: Range,
     const stats = unpack(rows,'periods');
     return action === 'statsMonths' ? {months:stats} : {days:stats};
   }
+  if (action === 'statsFootprintTotals') {
+    const rows = await query({footprintTotals:footprintTotalsRows(car,range)});
+    return projections.footprintTotals(rows.footprintTotals[0] ?? {});
+  }
   const markers = records(markerRows(car,range,action !== 'statsDay'));
   if (action !== 'statsDay') {
-    const buckets = footprintRows(car,range);
-    if (action === 'statsMonthFootprint') return footprint(await query({markers,buckets}));
-    const rows = await query({periods:periods(),markers,buckets});
+    const map = {markers,buckets:footprintRows(car,range),footprintTotals:footprintTotalsRows(car,range)};
+    if (action === 'statsMonthFootprint') return footprint(await query(map));
+    const rows = await query({periods:periods(),...map});
     return {days:unpack(rows,'periods'),...footprint(rows)};
   }
   const result = await query({

@@ -60,6 +60,7 @@ const marker = projection({kind:(value): StatMarker['kind'] => {
   }, id:number, time:number, lat:number, lon:number, label:text});
 export const projections = {
   footprintStart: projection({time:nullableNumber, endTime:nullableNumber}),
+  footprintTotals: projection({distance:number, charges:number}),
   periods: projection({ period:text, drives:number, distance:number, duration:number, charges:number,
     chargeEnergy:nullableNumber, whPerKm:nullableNumber, averageOutsideTemperature:nullableNumber }),
   markers: (row: GrafanaRow): StatMarker => row.mode == null ? marker(row) : {...marker(row), mode:mode(row.mode)},

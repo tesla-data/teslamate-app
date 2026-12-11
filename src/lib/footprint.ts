@@ -1,13 +1,15 @@
 import type {DataMap, FootprintCell, TimedFootprint} from './types.ts';
 
-export function publicFootprint({cells, markers}: DataMap['statsMonthFootprint']): TimedFootprint {
-  return {cells, charges:markers.filter(marker => marker.kind === 'charge')
+export function publicFootprint({cells, markers, totals}: DataMap['statsMonthFootprint']): TimedFootprint {
+  return {cells, totals, charges:markers.filter(marker => marker.kind === 'charge')
     .map(({lat,lon,time,mode}) => ({lat,lon,time,mode:mode ?? 'unknown'}))};
 }
 
 export class FootprintAccumulator {
   private cells = new Map<string,FootprintCell>();
   private charges: TimedFootprint['charges'] = [];
+  private distance = 0;
+  private chargeCount = 0;
 
   add(part: TimedFootprint) {
     for (const item of part.cells) {
@@ -19,10 +21,12 @@ export class FootprintAccumulator {
       }
     }
     for (const charge of part.charges) this.charges.push(charge);
+    this.distance += part.totals.distance;
+    this.chargeCount += part.totals.charges;
   }
 
   snapshot(): TimedFootprint {
-    return {cells:[...this.cells.values()],charges:this.charges};
+    return {cells:[...this.cells.values()],charges:this.charges,totals:{distance:this.distance,charges:this.chargeCount}};
   }
 }
 

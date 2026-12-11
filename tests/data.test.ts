@@ -91,16 +91,18 @@ test('month lists avoid the positions query and footprints aggregate 20-second b
   const charge = {kind:'charge', id:12, time:2000, lat:37, lon:-122, label:'车库', mode:'ac'};
   const {source, requests} = fixture({
     periods:[{records:'[]'}], markers:[{records:JSON.stringify([charge])}],
-    buckets:[{records:JSON.stringify([[6000000,18000123,37.77594,-122.41795],[40000000,47000000,37.77594,-122.41795]])}]
+    buckets:[{records:JSON.stringify([[6000000,18000123,37.77594,-122.41795],[40000000,47000000,37.77594,-122.41795]])}],
+    footprintTotals:[{distance:'135.75',charges:'2'}]
   });
   const params = {car:7, from:0, to:60000, timezone:'UTC'};
   assert.deepEqual(await queryData('statsMonthDays', params, source), {days:[]});
   assert.deepEqual(requests.splice(0).map(query=>query.refId), ['periods']);
 
-  const {cells, markers} = await queryData('statsMonthFootprint', params, source);
+  const {cells, markers, totals} = await queryData('statsMonthFootprint', params, source);
   assert.deepEqual(markers, [charge]);
   assert.deepEqual(cells, [{cell:'8828308281fffff', firstTime:6000, time:47000}]);
-  assert.deepEqual(requests.map(query=>query.refId), ['markers','buckets']);
+  assert.deepEqual(totals, {distance:135.75,charges:2});
+  assert.deepEqual(requests.map(query=>query.refId), ['markers','buckets','footprintTotals']);
   const sql = requests[1].rawSql;
   assert.match(sql, /floor\(extract\(epoch FROM date\) \/ 20\)/i);
   assert.match(sql, /avg\(latitude\)/i);
@@ -109,6 +111,13 @@ test('month lists avoid the positions query and footprints aggregate 20-second b
   assert.match(sql, /max\(date\)/i);
   assert.match(sql, /json_agg\(json_build_array/i);
   assert.doesNotMatch(sql, /drive_id IS NOT NULL|LIMIT/i);
+  const totalsSql = requests[2].rawSql;
+  assert.match(totalsSql, /sum\(distance\).*FROM drives/);
+  assert.match(totalsSql, /count\(\*\).*FROM charging_processes/);
+  assert.equal(totalsSql.match(/car_id = 7 AND end_date IS NOT NULL AND start_date >= .* AND start_date < /g)?.length,2);
+  assert.doesNotMatch(totalsSql, /positions|latitude|longitude/);
+  assert.deepEqual(await queryData('statsFootprintTotals', params, source), totals);
+  assert.deepEqual(requests.at(-1), requests[2]);
 });
 
 test('day detail uses indexed observations and includes records overlapping midnight', async () => {
@@ -402,16 +411,15 @@ test('malformed required numeric fields from Grafana are rejected at the boundar
   await assert.rejects(queryData('vehicles', {}, source), {status: 502});
 });
 
-test('footprint bounds include the first and last position or completed charge', async () => {
+test('footprint bounds include positions and completed sessions without map coordinates', async () => {
   const {source,requests} = fixture({footprintStart:[{time:'1000',endTime:'9000'}]});
   assert.deepEqual(await queryData('footprintStart',{car:7},source),{time:1000,endTime:9000});
   const sql = requests[0].rawSql;
-  assert.match(sql,/least\(first_position,first_charge\)/);
-  assert.match(sql,/greatest\(last_position,last_charge\)/);
+  assert.match(sql,/least\(first_position,first_drive,first_charge\)/);
+  assert.match(sql,/greatest\(last_position,last_drive,last_charge\)/);
   assert.match(sql,/min\(date\).*max\(date\)/);
-  assert.match(sql,/min\(cp.start_date\).*max\(cp.start_date\)/);
-  assert.match(sql,/cp.end_date IS NOT NULL/);
-  assert.match(sql,/car_id = 7/);
+  assert.match(sql,/min\(start_date\).*max\(start_date\).*FROM drives\s+WHERE car_id = 7 AND end_date IS NOT NULL/);
+  assert.match(sql,/min\(start_date\).*max\(start_date\).*FROM charging_processes\s+WHERE car_id = 7 AND end_date IS NOT NULL/);
   const empty = fixture({footprintStart:[{time:null,endTime:null}]});
   assert.deepEqual(await queryData('footprintStart',{car:7},empty.source),{time:null,endTime:null});
 });

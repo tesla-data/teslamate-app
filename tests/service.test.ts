@@ -110,7 +110,8 @@ test('an ended local month persists its footprint by vehicle and month and can b
       if (!allowed) throw new DataError(403,'revoked');
       return {ok:true};
     }
-    return action === 'statsMonthDays' ? {days:[]} : {cells:[{cell:'8828308281fffff',time:time++}],markers:[]};
+    if (action === 'statsFootprintTotals') return {distance:12,charges:3};
+    return {cells:[{cell:'8828308281fffff',time:time++}],markers:[],totals:{distance:12,charges:3}};
   }) as ServiceContext['query']};
 
   const first = await handleAction('statsMonthFootprint',input,context);
@@ -125,6 +126,13 @@ test('an ended local month persists its footprint by vehicle and month and can b
   expect(ctx.files.get(key)).not.toContain(input.key);
 
   const saved = JSON.parse(ctx.files.get(key)!);
+  const {totals, ...legacyValue} = saved.value;
+  ctx.files.set(key,JSON.stringify({...saved,value:legacyValue}));
+  ctx.calls.length = 0;
+  expect(await handleAction('statsMonthFootprint',input,context)).toEqual(first);
+  expect(ctx.calls).toEqual(['statsFootprintAccess','statsFootprintTotals']);
+  expect(JSON.parse(ctx.files.get(key)!)).toEqual(saved);
+
   ctx.files.set(key,JSON.stringify({...saved,version:2}));
   const rebuilt = await handleAction('statsMonthFootprint',input,context);
   expect(rebuilt.cells[0].time).toBe(first.cells[0].time+1);
@@ -144,7 +152,7 @@ test('unfinished months and partial intervals bypass the persistent footprint ca
   const ctx = fixture();
   const context = {...ctx, query:(async action => {
     ctx.calls.push(action);
-    return {cells:[],markers:[]};
+    return {cells:[],markers:[],totals:{distance:0,charges:0}};
   }) as ServiceContext['query']};
   const now = new Date();
   const current = {from:Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1),to:Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)};
@@ -210,6 +218,7 @@ test('month shares save only summary metrics, untimed hexagons and charge locati
     if (action === 'statsMonths') return {months:[{period:'2025-11',drives:4,charges:3,...summary}]};
     if (action === 'statsMonthFootprint') return {
       cells:[{cell,time:from+1000}],
+      totals:{distance:90,charges:3},
       markers:[
         {...marker,kind:'start'},
         {...marker,kind:'charge',mode:'ac'},
@@ -551,19 +560,23 @@ test('range footprints reuse monthly cache and share merged visits and charge ti
     if (action !== 'statsMonthFootprint') throw Error(action);
     const time = params.from! + params.car!*1000;
     const marker = {time,lat:37,lon:-122,id:42,label:'private location'};
-    return {cells:[{cell,firstTime:time-100,time}],markers:[
+    const totals = {distance:params.car! * (params.from === january ? 10 : 25),charges:params.car! * 2};
+    return {cells:[{cell,firstTime:time-100,time}],totals,markers:[
       {...marker,kind:'start'},{...marker,kind:'charge',mode:'dc'}
     ]};
   }) as ServiceContext['query']};
-  expect((await handleAction('footprintPart',input,service)).status).toBe('saved');
-  expect((await handleAction('footprintPart',input,service)).status).toBe('cached');
+  const part = await handleAction('footprintPart',input,service);
+  expect(part).toMatchObject({status:'saved',totals:{distance:10,charges:2}});
+  expect(await handleAction('footprintPart',input,service)).toEqual({...part,status:'cached'});
   const single = await handleAction('share',{...input,kind:'footprint',to:march},service);
   expect(single.path).toBe('/s/4de5476ea2615c7beb8dc48f22e4b14b/f/202501-202502');
+  expect(await readShare(single.path,ctx.store)).toMatchObject({totals:{distance:35,charges:4}});
   const all = await handleAction('share',{...input,kind:'footprint',all:true,to:march},service);
   const hash = new Bun.CryptoHasher('md5').update('https://example.org/grafana' + base.key).digest('hex');
   expect(all.path).toBe('/s/'+hash+'/f/202501-202502');
   const share = await readShare(all.path,ctx.store);
   if (share?.kind !== 'footprint') throw Error('Missing footprint');
+  expect(share.totals).toEqual({distance:105,charges:12});
   expect(share.cells).toEqual([{cell,firstTime:january+900,time:february+2000}]);
   expect(share.charges).toEqual([january+1000,january+2000,february+1000,february+2000]
     .map(time=>({lat:37,lon:-122,mode:'dc',time} as const)));
@@ -587,7 +600,7 @@ test('all-vehicle footprint shares skip months outside each vehicle data range a
     }
     if (action !== 'statsMonthFootprint') throw Error(action);
     requests.push({car:params.car,from:params.from,to:params.to});
-    return {cells:[],markers:[]};
+    return {cells:[],markers:[],totals:{distance:0,charges:0}};
   }) as ServiceContext['query']};
   await handleAction('share',{...base,kind:'footprint',all:true,from:january,to:april,timezone:'UTC'},service);
   expect(requests).toEqual([{car:1,from:january,to:february},{car:2,from:march,to:april}]);
