@@ -102,7 +102,7 @@ export async function request<A extends keyof ResponseMap>(action: A, connection
 }
 export const modes = {ac:'AC 交流',dc:'DC 直流',unknown:'未知类型'};
 export const nav = [
-  ['overview','车辆概览','overview'], ['stats','行驶统计','chart'], ['footprints','行驶足迹','route'], ['drives','最近行程','route'],
+  ['overview','车辆概览','overview'], ['stats','行驶统计','chart'], ['footprints','行驶足迹','footprints'], ['drives','最近行程','route'],
   ['charges','充电记录','bolt'], ['battery','电池健康','battery'], ['updates','软件更新','updates']
 ] as const;
 
