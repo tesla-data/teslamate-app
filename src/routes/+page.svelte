@@ -13,6 +13,9 @@
   import type { Vehicle, DataParams, Charge, CacheMeta } from '$lib/types.ts';
   import '$lib/ui/ui.css';
 
+  const settingsLink = ['settings','设置','gear'] as const;
+  type NavLink = (typeof nav)[number] | typeof settingsLink;
+  const mobileLinks = nav.flatMap<NavLink>(item => item[0]==='footprints' ? [settingsLink,item] : [item]);
   const profileKey='tm-connections-v1', currentKey='tm-active-connection';
   const showFullVinKey='tm-show-full-vin';
   let showFullVin=false;
@@ -245,15 +248,18 @@
 <svelte:head><title>{title} · TeslaMate</title><meta name="description" content="TeslaMate 行程、充电与车辆数据"/></svelte:head>
 <svelte:window on:keydown={handleMobileNavKey} on:click={dismissMobileNav}/>
 
-{#snippet navLinks(onSelect?: () => void)}
-  {#each nav as n}<a href={'#'+n[0]} class:active={!isSettings && view===n[0]} aria-current={!isSettings && view===n[0]?'page':undefined} on:click={onSelect}><Icon name={n[2]}/>{n[1]}</a>{/each}
+{#snippet navLinks(links: readonly NavLink[], onSelect?: () => void)}
+  {#each links as [tab,label,icon]}
+    {@const active = tab==='settings' ? isSettings : !isSettings && view===tab}
+    <a href={'#'+tab} class:active aria-current={active?'page':undefined} on:click={onSelect}><Icon name={icon}/>{label}</a>
+  {/each}
 {/snippet}
 
 <div class="tm-shell">
   <aside class="tm-sidebar">
     <a class="tm-brand" href="#overview"><span class="tm-mark"><Icon name="route" size={25}/></span>TeslaMate</a>
     <nav class="tm-nav" aria-label="主导航">
-      {@render navLinks()}
+      {@render navLinks(nav)}
     </nav>
     <div class="tm-rail-end"><a class="tm-nav-button" class:active={isSettings} href="#settings"><Icon name="gear"/>实例设置</a></div>
   </aside>
@@ -264,8 +270,7 @@
           <Icon name={mobileNavOpen?'close':'menu'} size={20}/>
         </button>
         <nav class="tm-nav tm-nav-panel" id="mobile-navigation" aria-label="主导航" hidden={!mobileNavOpen}>
-          {@render navLinks(closeMobileNav)}
-          <a href="#settings" class:active={isSettings} aria-current={isSettings?'page':undefined} on:click={closeMobileNav}><Icon name="gear"/>设置</a>
+          {@render navLinks(mobileLinks,closeMobileNav)}
         </nav>
       </div>
       {#if connection}<VehiclePicker {vehicles} {car} onSelect={changeCar}/>{:else}<div class="tm-tools"><span class="tm-label">车辆数据</span></div>{/if}

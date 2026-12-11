@@ -10,6 +10,7 @@
   export let positions: Point[] = [];
   export let selected: Selection = null;
   export let showUnknownChargeInLegend = true;
+  export let tall = false;
   export let onCell: ((time: number) => void) | undefined = undefined;
   export let onMarker: ((marker: StatMarker) => void) | undefined = undefined;
   export let onDrive: (id: number) => void = () => {};
@@ -63,7 +64,7 @@
 </script>
 
 <svelte:window on:keydown={event => {if (event.key === 'Escape' && choices.length) closeChoices();}}/>
-<div class="stats-map" class:empty={loadError || !hasData || (map && !hasLocations)}>
+<div class="stats-map" class:tall class:empty={loadError || !hasData || (map && !hasLocations)}>
   <div class="canvas" bind:this={host} role="region" aria-label="行驶统计地图"></div>
   {#if loadError || !hasData || (map && !hasLocations)}
     <div class="message">{loadError ? '地图加载失败' : '这个时段没有位置记录'}</div>
@@ -105,7 +106,8 @@
 {/if}
 
 <style>
-  .stats-map {isolation:isolate;position:relative;overflow:hidden;border-radius:10px;background:var(--map);height:clamp(285px,44vh,475px)}
+  .stats-map {--stats-map-height:clamp(285px,44vh,475px);isolation:isolate;position:relative;overflow:hidden;border-radius:10px;background:var(--map);height:calc(var(--stats-map-height) * var(--stats-map-scale,1))}
+  .stats-map.tall {--stats-map-scale:1.5}
   .stats-map.empty {height:110px}
   .canvas,.message {position:absolute;inset:0;background:var(--map)}
   .canvas {z-index:0}
@@ -142,7 +144,7 @@
   .canvas :global(.leaflet-control-attribution a) {color:var(--accent)}
   :global([data-theme=dark]) .canvas :global(.leaflet-tile-pane) {filter:invert(.91) hue-rotate(173deg) saturate(.6)}
   @media (max-width:760px) {
-    .stats-map {height:clamp(260px,43dvh,370px)}
+    .stats-map {--stats-map-height:clamp(260px,43dvh,370px)}
     .controls button,.picker-head button {min-width:44px;height:44px}
   }
 </style>
