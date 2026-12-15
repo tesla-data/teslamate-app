@@ -16,6 +16,14 @@
     }
     return [...years];
   }
+  function annualChargeEnergy(rows: PeriodStat[]) {
+    let total = 0;
+    for (const row of rows) {
+      if (row.chargeEnergy == null) return null;
+      total += row.chargeEnergy;
+    }
+    return total;
+  }
   $: years = groupByYear(months);
 </script>
 
@@ -25,7 +33,10 @@
       <summary>
         <h2>
           <span>{year} 年</span>
-          <span class="total">全年里程 <strong>{fmt(rows.reduce((sum,row) => sum + row.distance,0))}</strong> km</span>
+          <span class="totals">
+            <span>全年里程 <strong>{fmt(rows.reduce((sum,row) => sum + row.distance,0))}</strong> km</span>
+            <span>全年充电量 <strong>{fmt(annualChargeEnergy(rows))}</strong> kWh</span>
+          </span>
           <Icon name="chevronDown" size={16}/>
         </h2>
       </summary>
@@ -61,9 +72,10 @@
   summary h2 {display:flex;align-items:center;gap:12px;margin:0;font-size:clamp(21px,2.5vw,28px)}
   summary :global(svg) {color:var(--muted)}
   .archive[open] summary :global(svg) {transform:rotate(180deg)}
-  .total {margin-left:auto}
-  .total,.column-head,.month-grid small {color:var(--muted);font-size:12px;font-weight:normal}
-  .total strong {color:var(--ink);font-size:15px}
+  summary h2 > span {white-space:nowrap}
+  .totals {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 20px;margin-left:auto}
+  .totals,.column-head,.month-grid small {color:var(--muted);font-size:12px;font-weight:normal}
+  .totals strong {color:var(--ink);font-size:15px}
   .month-grid {display:grid;grid-template-columns:minmax(0,1.3fr) repeat(5,minmax(0,1fr)) 15px;align-items:center;gap:12px;text-align:left}
   .column-head {padding:9px 10px;margin-top:16px;background:var(--surface-alt);border-radius:6px}
   .month-row {width:100%;background:transparent;border:0;border-bottom:1px solid var(--line);padding:13px 10px}
