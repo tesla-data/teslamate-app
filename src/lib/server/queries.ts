@@ -93,13 +93,23 @@ export function chargerMode(sessionId: 'cp.id' | 's.id' = 'cp.id') {
   ) charger ON true`;
 }
 
+const chargeAddress = `coalesce(nullif(trim(g.name), ''), nullif(trim(a.name), ''),
+    nullif(trim(a.road), ''), nullif(trim(a.city), ''))`;
+const chargeAddressJoins = 'LEFT JOIN geofences g ON g.id = cp.geofence_id LEFT JOIN addresses a ON a.id = cp.address_id';
+
+export function chargeAddresses(car: number, ids: number[]) {
+  return `SELECT cp.id, ${chargeAddress} AS address
+    FROM charging_processes cp ${chargeAddressJoins}
+    WHERE cp.car_id = ${car} AND cp.end_date IS NOT NULL AND cp.id IN (${ids.join(', ')})`;
+}
+
 export function chargeRows(car: number, condition: string, extraColumns = '', extraJoins = '') {
   return `SELECT cp.id, ${millis('cp.start_date')} AS start, ${millis('cp.end_date')} AS "end",
     cp.charge_energy_added AS energy, cp.charge_energy_used AS "meterEnergy", cp.cost,
     cp.duration_min AS duration, cp.start_battery_level AS "startSoc", cp.end_battery_level AS "endSoc"${extraColumns},
-    coalesce(g.name, a.name, a.road, a.city) AS address, coalesce(charger.mode,'unknown') AS mode
+    ${chargeAddress} AS address, coalesce(charger.mode,'unknown') AS mode
     FROM (SELECT * FROM charging_processes WHERE car_id = ${car} AND end_date IS NOT NULL AND ${condition}) cp
-    LEFT JOIN geofences g ON g.id = cp.geofence_id LEFT JOIN addresses a ON a.id = cp.address_id
+    ${chargeAddressJoins}
     ${extraJoins}
     ${chargerMode()} ORDER BY cp.start_date DESC, cp.id DESC`;
 }

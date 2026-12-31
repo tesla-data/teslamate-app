@@ -36,7 +36,7 @@ volumes:
 
 可在详情中分享单次驾驶、单次充电或日行程。公开链接和快照使用相同路径，分别为 `/s/<car_hash>/d/<drive_id>.json`、`/s/<car_hash>/c/<charge_id>.json` 和 `/s/<car_hash>/s/<yymmdd>.json`。`car_hash` 与车辆的 `cache/<car_hash>/` 目录名相同。日行程按所选日期的本地时区生成。分享链接可直接访问，知道或猜到地址的访客都可查看快照。可在分享弹框中撤销本机创建的链接。备份数据卷或存储桶中的 `s/` 可保留已发布的分享。缓存位于 `cache/`。
 
-服务端按实例和车辆保存 `updates.json`、`battery.json` 和 `charge.json`。`cache/` 下的 JSON 在写入时使用 gzip 压缩，读取时自动识别 gzip 和旧版普通 JSON。首次读取历史记录，之后按游标增量更新。读取软件更新时也会刷新当前版本的使用时长和充电次数。
+服务端按实例和车辆保存 `updates.json`、`battery.json` 和 `charge.json`。`cache/` 下的 JSON 在写入时使用 gzip 压缩，读取时自动识别 gzip 和旧版普通 JSON。首次读取历史记录，之后按游标增量更新。每次读取充电记录时，服务端也会批量补查缓存中缺失的地址，补齐后不再重复查询。读取软件更新时也会刷新当前版本的使用时长和充电次数。
 
 ## 使用 S3 或阿里云 OSS
 

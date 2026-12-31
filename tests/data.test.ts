@@ -17,6 +17,7 @@ interface FixtureQuery { refId: string; datasource: { uid: string }; rawSql: str
 type FixtureRows = Record<string, unknown>[];
 function fixture(tables: Record<string, FixtureRows | ((sql: string) => FixtureRows)> = {}) {
   const requests: FixtureQuery[] = [];
+  const batches: FixtureQuery[][] = [];
   const source: GrafanaSource = {
     url: 'https://grafana.example/prefix', key: 'test-only',
     async fetch(url, init) {
@@ -26,6 +27,7 @@ function fixture(tables: Record<string, FixtureRows | ((sql: string) => FixtureR
       assert.equal(url, 'https://grafana.example/prefix/api/ds/query');
       assert.equal(typeof init.body, 'string');
       const { queries }: { queries: FixtureQuery[] } = JSON.parse(String(init.body));
+      batches.push(queries);
       const results: Record<string, unknown> = {};
       for (const q of queries) {
         requests.push(q);
@@ -39,7 +41,7 @@ function fixture(tables: Record<string, FixtureRows | ((sql: string) => FixtureR
       return Response.json({results});
     }
   };
-  return { source, requests };
+  return { source, requests, batches };
 }
 
 test('monthly history decodes charging-only months and uses the requested local calendar', async () => {
@@ -254,6 +256,19 @@ test('charging history queries completed records by their exact ending time and 
   assert.doesNotMatch(requests[0].rawSql, /OFFSET (?!0\b)\d+|\(end_date, id\) >/);
   await queryData('chargeDelta', {car: 1, from: 2000001, id: 51}, source);
   assert.match(requests[1].rawSql, /\(end_date, id\) > \(timestamp 'epoch' \+ interval '2000001 microseconds', 51\)/);
+  assert.equal(requests.length, 2);
+});
+
+test('charging history batches validated address lookups with the incremental query', async () => {
+  const {source, requests, batches} = fixture({chargeAddresses:[{id:'4',address:'车库'},{id:7,address:null}]});
+  const cursor = {car:1, from:2000001, id:51};
+  await assert.rejects(queryData('chargeDelta', {...cursor, missingAddressIds:[4,-1]}, source), {status:400});
+  assert.equal(requests.length, 0);
+  const result = await queryData('chargeDelta', {...cursor, missingAddressIds:[4,7]}, source);
+  assert.equal(batches.length, 1);
+  assert.deepEqual(requests.map(q=>q.refId), ['chargeDelta','chargeAddresses']);
+  assert.match(requests[1].rawSql, /cp\.id IN \(4, 7\)/);
+  assert.deepEqual(result, {chargeDelta:[],chargeAddresses:[{id:4,address:'车库'},{id:7,address:null}]});
 });
 
 test('charging detail returns rated range endpoints, temperature and the recorded position', async () => {

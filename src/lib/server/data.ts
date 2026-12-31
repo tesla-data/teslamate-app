@@ -4,7 +4,7 @@ import { projections, type RowMap } from './rows.ts';
 import { statistics } from './statistics.ts';
 import type { DataMap, DataParams, GrafanaSource } from '../types.ts';
 import {
-  batteryRange, batterySessions, between, chargeDetail, chargeHistory, chargePoints, chargeRows, driveDetail, driveHistoryRows, driveRows,
+  batteryRange, batterySessions, between, chargeAddresses, chargeDetail, chargeHistory, chargePoints, chargeRows, driveDetail, driveHistoryRows, driveRows,
   millis, overlap, overview, positions, stateHistory, updateHistory
 } from './queries.ts';
 
@@ -19,10 +19,11 @@ export type QueryMap = Omit<DataMap, 'charges'> & {
   statsFootprintAccess: {ok:true};
   statsFootprintTotals: DataMap['statsMonthFootprint']['totals'];
   batteryDelta: Pick<RowMap, 'battery' | 'latest'>;
-  chargeDelta: Pick<RowMap, 'chargeDelta'>;
+  chargeDelta: Pick<RowMap, 'chargeDelta'> & Partial<Pick<RowMap, 'chargeAddresses'>>;
   updateDelta: {updates: UpdateRow[]};
 };
 export type QueryAction = keyof QueryMap;
+export type QueryParams = DataParams & {missingAddressIds?: number[]};
 
 function integer(value: unknown, name: string, min: number, max: number): number {
   if (!['number', 'string'].includes(typeof value) || !/^\d+$/.test(String(value))) {
@@ -54,8 +55,8 @@ function validUpdates(rows: RowMap['updates']): UpdateRow[] {
   });
 }
 
-export function queryData<A extends QueryAction>(action: A, raw: DataParams, source: GrafanaSource): Promise<QueryMap[A]>;
-export async function queryData(action: QueryAction, raw: DataParams, source: GrafanaSource): Promise<QueryMap[QueryAction]> {
+export function queryData<A extends QueryAction>(action: A, raw: QueryParams, source: GrafanaSource): Promise<QueryMap[A]>;
+export async function queryData(action: QueryAction, raw: QueryParams, source: GrafanaSource): Promise<QueryMap[QueryAction]> {
   async function query<K extends keyof RowMap>(namedSql: Record<K, string>): Promise<Pick<RowMap, K>> {
     const result = await runQueries(namedSql, source);
     const names = Object.keys(namedSql) as K[];
@@ -113,7 +114,12 @@ export async function queryData(action: QueryAction, raw: DataParams, source: Gr
       endMicros: integer(raw.from, 'from', 0, Number.MAX_SAFE_INTEGER),
       id: integer(raw.id, 'id', 1, 2147483647)
     } : undefined;
-    if (action === 'chargeDelta') return query({ chargeDelta: chargeHistory(car, cursor) });
+    if (action === 'chargeDelta') {
+      const chargeDelta = chargeHistory(car, cursor);
+      if (!raw.missingAddressIds?.length) return query({chargeDelta});
+      const ids = raw.missingAddressIds.map(id => integer(id, 'id', 1, 2147483647));
+      return query({chargeDelta, chargeAddresses:chargeAddresses(car, ids)});
+    }
     const delta = await query({ battery: batterySessions(car, cursor), latest: batteryRange(car) });
     return action === 'batteryDelta' ? delta : summarizeBattery(delta.battery, delta.latest[0]);
   }

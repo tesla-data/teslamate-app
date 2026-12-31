@@ -8,7 +8,7 @@ import { isSharePath } from '../share-path.ts';
 
 import type { Cached, DataAction, DataMap, DataParams, DayShareSnapshot, GrafanaSource, MonthShareSnapshot, FootprintPart, FootprintTotals, SharedRecord, ShareSnapshot } from '../types.ts';
 import type { Store } from './storage-types.ts';
-import type { queryData } from './data.ts';
+import type { queryData, QueryParams } from './data.ts';
 import type { UpdateCursor } from './queries.ts';
 
 export interface ServiceContext {
@@ -167,13 +167,24 @@ async function refreshCharges(car: number, ctx: ServiceContext, connection: Graf
     const previous = saved?.credential === credential ? saved : null;
     const entry = previous?.version === 1 ? previous : null;
     let cursor = entry?.cursor;
+    const params: QueryParams = cursor ? {car, from:cursor.endMicros, id:cursor.id} : {car};
+    if (entry && cursor) {
+      // TeslaMate can resolve an address after the session has passed the sync cursor.
+      const ids = entry.value.charges.filter(charge => !charge.address?.trim()).map(charge => charge.id);
+      if (ids.length) params.missingAddressIds = ids;
+    }
     let delta;
     try {
-      delta = await ctx.query('chargeDelta', cursor ? {car, from:cursor.endMicros, id:cursor.id} : {car}, connection);
+      delta = await ctx.query('chargeDelta', params, connection);
     } catch (error) { return stale(previous, error); }
-    if (entry && delta.chargeDelta.length === 0) return entry.value;
+    const resolved = delta.chargeAddresses?.filter(row => row.address?.trim()) ?? [];
+    if (entry && !delta.chargeDelta.length && !resolved.length) return entry.value;
 
     const charges = new Map(entry?.value.charges.map(charge => [charge.id, charge]));
+    for (const {id, address} of resolved) {
+      const charge = charges.get(id);
+      if (charge && !charge.address?.trim()) charges.set(id, {...charge, address});
+    }
     for (const {endMicros, ...charge} of delta.chargeDelta) {
       const candidate = {endMicros, id:charge.id};
       if (!cursor || compareSessions(candidate, cursor) > 0) cursor = candidate;

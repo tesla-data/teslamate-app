@@ -80,6 +80,7 @@ export const projections = {
     ...chargeLocation(row) }),
   stateHistory: projection({ state: text, start: number, end: number }),
   chargeDelta: (row: GrafanaRow) => ({...charge(row), ...chargeLocation(row), endMicros:number(row.endMicros)}),
+  chargeAddresses: projection({id:number, address:nullableText}),
   positions: (row: GrafanaRow) => 'speed' in row ? { ...mapPoint(row), ...driveTelemetry(row) } : mapPoint(row),
   chargePoints: chargePoint, points: chargePoint,
   battery: projection({ id: number, endMicros: number, time: number, energy: number,

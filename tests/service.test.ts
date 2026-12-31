@@ -436,7 +436,7 @@ test('driving queries bypass the previous cache', async () => {
 test('charge history returns all cached and new records independent of page and time range', async () => {
   const ctx = fixture();
   const queries: unknown[] = [];
-  let delta = [{id:1, start:100, end:200, endMicros:200100}];
+  let delta = [{id:1, start:100, end:200, endMicros:200100, address:'车库'}];
   const service = {...ctx, query: (async (action, params) => {
     ctx.calls.push(action);
     queries.push(params);
@@ -447,7 +447,7 @@ test('charge history returns all cached and new records independent of page and 
   const key = `cache/${dir}/charge.json`;
   expect([...ctx.files.keys()]).toEqual([key]);
 
-  delta = [{id:2, start:50, end:200, endMicros:200900}];
+  delta = [{id:2, start:50, end:200, endMicros:200900, address:'停车场'}];
   const result = await handleAction('charges', base, service);
   expect(result.charges.map(row=>row.id)).toEqual([1, 2]);
   expect(result.charges[0]).not.toHaveProperty('endMicros');
@@ -475,7 +475,49 @@ test('charging history backfills locations in an older cache before resuming inc
   const expected = {charges:[{...charge, lat:31.2, lon:121.5}]};
   expect(await handleAction('charges', base, service)).toEqual(expected);
   expect(await handleAction('charges', base, service)).toEqual(expected);
-  expect(queries).toEqual([{car:1}, {car:1, from:200100, id:1}]);
+  expect(queries).toEqual([{car:1}, {car:1, from:200100, id:1, missingAddressIds:[1]}]);
+});
+
+test('charge history retries only missing addresses until repaired, even with no newer charges', async () => {
+  const ctx = fixture();
+  const queries: unknown[] = [];
+  const charge = (id:number, address:string | null) => ({
+    id, address, start:id * 100, end:id * 100 + 50, endMicros:id * 100000 + 50123, lat:31.2, lon:121.5, energy:12
+  });
+  let chargeDelta = [charge(3,'车库'), charge(2,'  '), charge(1,null)];
+  let chargeAddresses: {id:number; address:string | null}[] = [];
+  const service = {...ctx, query:(async (_action, params) => {
+    queries.push(params);
+    return {chargeDelta, chargeAddresses};
+  }) as ServiceContext['query']};
+  const first = await handleAction('charges', base, service);
+  const [key] = ctx.files.keys();
+  const saved = ctx.files.get(key);
+  chargeDelta = [];
+  chargeAddresses = [{id:1,address:null},{id:2,address:'  '}];
+  expect(await handleAction('charges', base, service)).toEqual(first);
+  expect(ctx.files.get(key)).toBe(saved);
+
+  chargeAddresses = [{id:1,address:'公司'}];
+  const repaired = await handleAction('charges', base, service);
+  expect(repaired.charges[2]).toEqual({...first.charges[2], address:'公司'});
+  expect(repaired.charges.slice(0,2)).toEqual(first.charges.slice(0,2));
+
+  chargeDelta = [charge(4,'')];
+  chargeAddresses = [{id:2,address:'商场'}];
+  const next = await handleAction('charges', base, service);
+  expect(next.charges.map(row=>[row.id,row.address])).toEqual([[4,''],[3,'车库'],[2,'商场'],[1,'公司']]);
+  chargeDelta = [];
+  chargeAddresses = [{id:4,address:'充电站'}];
+  const complete = await handleAction('charges', base, service);
+  chargeAddresses = [];
+  expect(await handleAction('charges', base, service)).toEqual(complete);
+  expect(complete.charges.map(row=>row.address)).toEqual(['充电站','车库','商场','公司']);
+  const cursor = {car:1, from:350123, id:3};
+  expect(queries).toEqual([
+    {car:1}, {...cursor,missingAddressIds:[2,1]}, {...cursor,missingAddressIds:[2,1]}, {...cursor,missingAddressIds:[2]},
+    {car:1,from:450123,id:4,missingAddressIds:[4]}, {car:1,from:450123,id:4}
+  ]);
 });
 
 test('invalid dates and arbitrary actions are rejected before querying',async()=>{
